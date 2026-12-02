@@ -117,6 +117,13 @@ Other `field` settings, all optional:
 `tools/single_camera_bos.py` processes one clip (BOS or shadowgraph) without calibration:
 `python tools/single_camera_bos.py clip.MOV --ref 4 6`.
 
+`tools/bos_single.py` is the BOS tool for a camera filming a printed dot background (the current
+setup). It finds the empty-sheet stretches itself (`--find-only` shows them), blends the flow
+against the start and end references over time, masks and fills the speaker, flags frames hit by
+damaged packets, and runs in parallel chunks:
+`python tools/bos_single.py CLIP.MP4 [more clips] --out local/out` (see its `--help`).
+`tools/make_bos_background.py` makes the dot backgrounds.
+
 `tools/make_charuco.py` makes the calibration image for a laptop screen.
 
 ## Web export
