@@ -714,7 +714,7 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
                 mx = max(float(model(G, torch.full((len(G),), float(tq), device=device)).max())
                          for tq in torch.linspace(-0.8, 0.8, 5))
             el = time.time() - t_start
-            log(f"  step {step:5d}  data " + " ".join(f"{k} {x:.3f}" for k, x in zip(rig.names, m)) +
+            log(f"  step {step:5d}  data " + " ".join(f"{k} {x:.3f}" for k, x in zip([c["name"] for c in data.cams], m)) +
                 f"  mean dT {float(sp):.5f} K  max {mx:.2f} K  beta {model.beta:.1f}  {el:.0f}s ({el / (step + 1):.3f} s/step)")
     if rank == 0:
         if s["hull"]:
