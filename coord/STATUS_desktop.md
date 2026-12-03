@@ -38,6 +38,12 @@ Not bit-identical. 12-frame reruns against the Mac's delivered files:
 |---|---|---|---|---|---|---|---|
 | v3 | 0.30 | 0.50 / 1.45 | -1.85 K | 0.89 | 2.4 / 1.1 / 3.3 | 0.73 | 0.63 / 0.65 / 0.77 |
 | v3, L+R only | 0.22 | 0.53 / 1.62 | -2.15 K | 0.66 | 2.4 / 0.5 / 4.0 | 0.99 | held-out C 0.08 (0.03 no affine); L 0.64, R 0.76 |
+| v3 repeat (control) | 0.306 | 0.49 / 1.44 | -1.87 K | 0.86 | 2.4 / 1.1 / 3.2 | 0.73 | 0.63 / 0.65 / 0.77 |
+| + transport w1, src 0.05 | 0.305 | 0.48 / 1.44 | -1.92 K | 0.82 | 2.4 / 1.1 / 3.3 | 0.71 | 0.62 / 0.64 / 0.77 (u stayed ~0) |
+
+Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
+symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
+0.075 m/s. **The residual recovers velocity; symmetric wins.** Running: joint fits with src 1.0 at weights 10 and 40.
 The image fit matches the real data's (0.65 / 0.61 / 0.63), so the synthetic is about as hard as reality, yet the 3D
 field correlates only 0.30 with the truth: **v3 fits the images but most 3D detail is wrong.**
 
