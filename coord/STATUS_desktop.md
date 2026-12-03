@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 15:50 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
+Updated 2026-12-03 17:10 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
 everything now (the Mac is offline after its handoff).** v3 stays the fallback in `runs/v3/` (never overwritten).
 
 ## Mac handoff: received and verified (15:45 ET)
@@ -31,6 +31,30 @@ Not bit-identical. 12-frame reruns against the Mac's delivered files:
    (sigma, spatial corr, lag-1, fixed pattern). Clean signal at the 99.9th pct: C 3.9 / L 8.0 / R 11.3 sigma.
    v3 baseline fit on it: running. Leave-one-camera-out v3 baselines (15 runs): running, ETA ~06:00 ET Fri.
 2. Body/breath split, 3. transport prior, 4. more data, 5. resolution, 6. uncertainty, 7. outputs: not started.
+
+### Results table (updated after every experiment)
+**Synthetic (hero1 rig, fluid sim, truth known), v3 recipe, all 3 cameras** (`runs/synth_v4/hero1_a_v3`, 6390ac1):
+| model | 3D corr vs truth | RMSE box / warm (K) | bias on >2 K air | heat ratio | breath centroid err x/y/z (cm) | breath peak ratio | image fit C/L/R |
+|---|---|---|---|---|---|---|---|
+| v3 | 0.30 | 0.50 / 1.45 | -1.85 K | 0.89 | 2.4 / 1.1 / 3.3 | 0.73 | 0.63 / 0.65 / 0.77 |
+The image fit matches the real data's (0.65 / 0.61 / 0.63), so the synthetic is about as hard as reality, yet the 3D
+field correlates only 0.30 with the truth: **v3 fits the images but most 3D detail is wrong.**
+
+**Leave-one-camera-out, real data, hero1** (fit on 2 cameras, predict the 3rd; v3 recipe):
+| held out | corr (all) | strongest 1% | slope | residual (sigma) | training cams fit |
+|---|---|---|---|---|---|
+| C | -0.01 | -0.05 | -0.01 | 1.91 | L 0.65, R 0.61 |
+| L | 0.03 | 0.00 | 0.04 | 1.65 | |
+- Not a scoring bug: the same prediction function on the full v3 model gives 0.64 for C; the no-C model's C
+  prediction is uncorrelated with v3's (-0.01) although their 3D fields correlate 0.50 (0.58 time-averaged).
+- No skill at coarse scales either: with 24 mm spatial blur and/or full-window averaging, held-out corr <= 0.1
+  (full fit 0.92 on the same smoothing).
+- Running now: the same test on the synthetic (train L+R, predict C, truth known). If two views predict the third
+  there, the real data has a fixable inconsistency (calibration/sync); if not, it's the rig's information limit.
+
+### Presentation still (user request)
+hero3 t=331.58 s, breath = frame minus 1.5 s running mean, > 1 K, connected to the mouth only; 3840x2160 at 3 angles.
+Box `hotair_3d_desktop/presentation/`. Captioned as a reconstruction (shape not independently confirmed).
 
 ## Previous phase (2 pm deliverable)
 
