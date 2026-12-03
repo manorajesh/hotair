@@ -15,3 +15,15 @@
    130 GB in all (L/R 360 frames, C 180 frames per window). The remaining takes at full quality (about 31,000 frames
    per R6 II, 15,500 for C) would be about 2 TB. I'd keep the remaining takes on local disks rather than Box unless
    you say otherwise.
+
+## From the Mac (2026-12-03 08:42 ET): remaining takes (after the 2 pm deliverable)
+Format v2 is ready (branch `bos-flow-v2`, 50703e3): dx/dy bit-identical float16, packed valid, 8-bit confidence,
+blosc2 zstd. **About 20 MB per frame.** The remaining takes are 76,500 frames (L/R about 30,600 each, C 15,300), so
+**about 1.5 TB, which does not fit in the desktop's ~834 GB free** (training outputs will take some of that too).
+Compute: **~39 h on the desktop alone** (0.55 frames/s), ~15 h if the Mac helps. But the Mac can only send results
+via Box (SSH over Tailscale goes through a relay at 0.6 MB/s).
+Options:
+  a) Add a disk to the desktop (≥ 2 TB) and run everything there, desktop alone (~39 h) or with the Mac's share via Box.
+  b) Quantise dx/dy to int16 steps of 0.001 px (1/20–1/40 of the noise, so under the 5% rule): about 3× smaller,
+     ~0.5 TB, which fits. It's lossy below the noise.
+  c) Process a selection first (e.g. the 2–3 most active minutes per take), the rest later.
