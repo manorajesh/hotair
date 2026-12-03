@@ -37,6 +37,35 @@ for multi-camera BOS tomography later (per-camera signal = BOS dot shift instead
   The file has a 29,696-byte zeroed block every 192 MiB (identical on the card and in Downloads): 9 damaged
   packets, flagged by the script.
 
+### The 3-camera garage shoot (2 Dec 2026), the final capture
+- Rig: crossing layout, cold garage (~5 °C). L = R6 II + RF 24-105 at 105 mm (59.94p), C = R50 + 55-210 at 210 mm (29.97p,
+  the anchor), R = R6 II at 105 mm (59.94p); all 4K H.264 8-bit full range, 1/125 s f/7.1. Each camera looks through the
+  speaker's mark at its own dot board. Clips: `~/Downloads/clips-hot-air-v2` (also Box `excap-hot-air/clips-hot-air-v2/`).
+  Config and outputs: `local/garage/rig.json`, `local/garage/out/`; package `local/garage/build|outbox/hotair_capture_2026-12-02/`
+  (Box `excap-hot-air/hotair_capture_2026-12-02/`, rclone remote `box:`; copy only, never sync/delete).
+- Driver: `bos_rig.py` (inventory, sync, thumbs, takes, calib-dense, calib-fit, scan, jobs, jobs-takes, package-base,
+  deliver-flow, clip). Flow: `tools/bos_flow.py JOB.json` (hotair_lib/bosflow.py), previews: `tools/flow_preview.py`.
+  Format: `docs/PACKAGE_FORMAT.md` (v1 npz for the hero windows); v2 (blosc2 folders, int16 steps of 0.001 px) for the
+  full takes on branch `bos-flow-v2`.
+- Sync: audio, sub-frame. 4 takes (take1-4; "3b" was a slice of take3). Camera R writes a damaged block every 192 MiB
+  (~6.9 s): decoders then DROP frames, so frames are placed by pts (hotair_lib/timeline.py), damaged spans are found from
+  the packets and flagged (sync/bad_frames.json); R files are decoded in software.
+- Calibration: ChArUco on a hand-held laptop never holds still, so: dense detection (tolerant marker decoding, CLAHE and
+  gamma variants), other cameras' corners interpolated to C's frame times, joint bundle adjustment (focal only, centred
+  principal point). With a 210 mm lens the focal-only fit alone is degenerate; the bundle fixes it. 4K cornerSubPix with
+  a small window made corners WORSE; keep native refinement only where it improves the planar (homography) fit.
+  Result: rms L 1.0, C 1.8, R 2.8 px; axes cross 6.06 m from C (L 2.73 m, R 3.08 m); boards 1.13-1.21 m behind the
+  crossing point (laptop held flat on each board -> plane).
+- Flow (max quality): native 4K, DIS finest scale 0 / patch 8 / stride 3 / 10 variational iterations, blended A/B
+  references (120 frames over up to 8 s of the nearest empty stretches), raw per-frame field, shake terms stored.
+  Storing at half resolution fails (10-30% of noise), float16 is fine. Masks: on blurred images, board = largest
+  textured region (another camera's board can be in view at a different depth!), brightness > 0.2 x p99 (side light
+  falls off). Noise: L/R ~0.02 px, C ~0.04 px. Breath jets clearly visible in C at the mouth (hero1, take3 ~488 s).
+- Speed: ~5.5 s per 4K frame per process; each process needs ~2.8 GB with its ffmpeg, so the 24 GB Mac runs 5
+  (10 thrashed: 0.26 vs 0.86 frames/s). The desktop (7950X3D) manages ~0.55 frames/s on 16-28 processes.
+- Two machines: the desktop (2x W7900, `ssh bogo@shmoog`) trains the 3D model; coordination through `coord/` on the
+  `coord` branch (STATUS_*, QUESTIONS_*, ANSWERS_for_desktop). Tailscale only relays (0.6 MB/s): data goes via Box.
+
 ## What we learned (in order)
 1. **BOS (background-oriented schlieren)** with a Canon 5D Mk II, a 50 mm lens and a printed speckle board **failed for breath**. A 50 mm lens on 1080p video gives under 0.1 px of speckle shift for breath, which is below the compression noise. BOS needs a long lens (135–200 mm), RAW stills, or a very cold room.
 2. **Retroreflective shadowgraph (Edgerton-style)** works: a big retroreflective sheet, with each phone's own flash as the light source (it sits about 1 cm from the lens). A lighter or candle plume shows clearly. **Breath ("haaa") is at the noise floor** with this setup. Things to try for breath: pursed-lip jets, plosives, a cold room (larger ΔT), the breath 3–4 m from the sheet, still air, averaging repeated breaths. Mirror schlieren is the fallback if breath is still too weak.
