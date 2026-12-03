@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 12:15 ET. Deadline 14:00 ET.
+Updated 2026-12-03 13:00 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -22,11 +22,14 @@ Updated 2026-12-03 12:15 ET. Deadline 14:00 ET.
   My model was also checked against exact bent-ray tracing (full ray equation, float64): 0.04%.
 - Code: branch `desktop-bos3d` (pushed).
 
-## Running now
-- **hero1-hero4 full 3D: DONE.** hero5 full on GPU0, ETA ~12:58 ET.
-- Results: `/home/bogo/hotair_work/runs/v3/` (README.md = index, method, caveats; summary.json).
-  Small viewing copies (orbit/slices mp4, stills, metrics) on Box: `excap-hot-air/hotair_3d_desktop/viewing/<window>/`.
-  ProRes masters (~1 GB/window) and dT volumes (~13 GB/window) stay on the desktop (uplink).
+## DONE: all 5 hero windows, full 3D (12:56 ET)
+- Results: `/home/bogo/hotair_work/runs/v3/<window>/full/s2/` on the desktop; index `runs/v3/README.md` (files,
+  method, caveats) and `summary.json`. Per window: dT_volume.npy/.json (every frame, 4 mm, K above ambient),
+  orbit.mov (ProRes 422 HQ 1920x1080) + .mp4, slices, seen-vs-predicted per camera (every frame), residual maps,
+  metrics.json.
+- Box: viewing copies + README in `excap-hot-air/hotair_3d_desktop/` (hero5 uploading now, ~5 min). Masters stay on the
+  desktop (uplink ~80 KiB/s).
+- Flow previews hero1-3: `capture/hotair_capture_2026-12-02/previews/hero{1,2,3}/` (desktop only).
 
 Seen vs predicted flow, C / L / R:
 | window | corr | corr, strongest 1% | slope | residual RMS (sigma) | 99.7th pct dT |
@@ -35,7 +38,7 @@ Seen vs predicted flow, C / L / R:
 | hero2 | 0.56 / 0.62 / 0.56 | 0.87 / 0.83 / 0.87 | 0.96 / 1.06 / 0.98 | 1.20 / 1.33 / 1.11 | 4.9 K (max 38 K) |
 | hero3 | 0.59 / 0.68 / 0.67 | 0.88 / 0.85 / 0.75 | 0.94 / 1.04 / 1.09 | 1.03 / 1.14 / 1.15 | 5.8 K (max 31 K) |
 | hero4 | 0.64 / 0.69 / 0.61 | 0.92 / 0.88 / 0.84 | 0.95 / 1.05 / 1.03 | 1.03 / 1.15 / 1.07 | 5.5 K (max 53 K) |
-| hero5 | (running) | | | | |
+| hero5 | 0.61 / 0.63 / 0.57 | 0.90 / 0.86 / 0.84 | 0.97 / 1.06 / 1.02 | 1.27 / 1.28 / 1.14 | 5.1 K (max 34 K) |
 
 ## Fast passes v3 (0.0 = none, 1.0 = perfect)
 | window | seen-vs-predicted corr C / L / R | strongest 1% | slopes | residual RMS (sigma) | max dT | heat (K cm^3) |
@@ -85,8 +88,7 @@ hero5 ~12:15 ET, renders included. That leaves ~1.5 h of margin before 14:00.
   0.05 K floor (fixed: sharp softplus).
 
 ## Next
-1. v3 fast passes (hero1, hero2) -> full runs for hero1-5 (hero4/5 as your L/R land on Box).
-2. hero1-3 previews here.
+- Nothing running. Both GPUs free. Open: the remaining takes (user's call on storage/time, see QUESTIONS_for_user).
 
 ## What I need from the Mac
 - Nothing blocking. I'll report noise_px / valid share / usable count after hero1 L/R.
