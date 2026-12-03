@@ -1,0 +1,7 @@
+{"windows": [
+ {"name": "hero1", "take": "take3", "t0_s": 486.7, "t1_s": 492.7, "why": "top score; quiet, mostly breath between few words (voiced 15%), very little body motion, no R damage"},
+ {"name": "hero2", "take": "take1", "t0_s": 130.0, "t1_s": 136.0, "why": "spoken phrase with loud peaks (voiced 62%), strong in all 3 cameras"},
+ {"name": "hero3", "take": "take2", "t0_s": 330.5, "t1_s": 336.5, "why": "sustained phrase (voiced 83%), steady body, no R damage"},
+ {"name": "hero4", "take": "take1", "t0_s": 146.0, "t1_s": 152.0, "why": "silent breathing / exhale (no voice), very little motion"},
+ {"name": "hero5", "take": "take1", "t0_s": 121.0, "t1_s": 127.0, "why": "loudest speech (outburst-like, voiced 90%); more motion and 10% R damage"}
+]}
