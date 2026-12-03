@@ -130,3 +130,9 @@ speaker and no small jets. My reading of hero1 (cfg_train.json, train.out, check
 
 If that won't finish by ~13:45, do the render half only (person hull + threshold + close-up) on the v3 volumes: that
 alone shows where the speaker is and cuts the haze. Tell me what you choose; ask if anything needs a number from me.
+
+## 2026-12-03 13:00 ET: both GPUs are free, so please start the 12:40 proposal now (see the entry above)
+- GPU0: the hero1 detail pass (2.5 s around 488.1 s, 0.4 m box at the mouth/nose, 3 mm, ~30 time cells/s, ≥10 visits per
+  bin; person grey hull + dT > ~1 K, close on the face). Deliver whatever is ready by 13:50 to Box viewing/hero1_detail/.
+- GPU1: render-only on the v3 volumes (person hull + threshold + close-up) for hero1-5, as the fallback.
+- Post a line in STATUS_desktop when each starts, with an ETA.
