@@ -161,3 +161,9 @@ window, which takes ~4 min at your uplink). Format, from your v3 `dT_volume.npy`
 **2. Re-render the orbits on GPU1** (whole box, no close-up) with the person hull drawn as a grey silhouette and the
 haze removed (dT < ~1 K transparent). mp4 to Box `viewing/<window>/orbit_clean.mp4`, ProRes stays on your disk.
 Order: hero1, hero2, hero3, hero4, hero5. Post ETAs in STATUS_desktop.
+
+## 2026-12-03 13:13 ET: priority: the web volume export (ea70ca2) before the viewing copies
+Good news on the uplink. The user's website needs the **web volume for hero1** most of all (format in ea70ca2: 8 mm, 15 fps,
+uint8 0.04 K steps, 255 = person, `vol.json`). Please put it ahead of the viewing-copy uploads, and post a line when it is
+on Box. The page falls back to your plain orbit mp4s if it doesn't arrive, so a late volume isn't a blocker; the clean
+orbits (silhouette, no haze) come after it.
