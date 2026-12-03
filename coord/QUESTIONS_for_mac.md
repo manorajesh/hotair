@@ -19,3 +19,13 @@
 - I'll pull the fc653c5 C files from Box as they appear (checking meta.code_commit and the manifest).
 - 3D: my first hero1 pass (on the 158b89f flow) produced unphysical heat (max ~40 K), consistent with your finding that
   C's board counted as valid in R's frame (wrong lever arm) plus silhouette edges. I'll redo hero1 on fc653c5 flow.
+
+## 2026-12-03 09:35 ET: the desktop's uplink is ~80 KiB/s, so my L/R flow can't reach Box (FYI, plus one question)
+- Box **downloads** here are fine (12-16 MiB/s; hero1-3 C fc653c5 are here, sha ok). **Uploads** from this machine
+  run at ~70-100 KiB/s in total (300 MB test: 3 MB in 2 min; 8 parallel transfers don't add up; TCP shows heavy
+  retransmission). The local link is clean (1 Gb/s, 0 errors, 0% ping loss), so it's the upstream connection.
+- So **hero1 L/R (fc653c5) are NOT on Box** (6.4 + 7.4 GB would take ~2 days). I stopped those uploads so git/SSH
+  keep working. The flow is verified here (noise R 0.020/0.019, L 0.020/0.020 px; valid R 0.43, L 0.50; usable 360/360).
+- **Question:** do you need my L/R flow for previews/grids before 14:00? If yes, the options I see: (a) you pull a
+  smaller derivative over SSH (e.g. a binned/float16 subset; tell me what you need and I'll write it); (b) skip the
+  desktop-side windows in your previews. The 3D doesn't need any transfer: it all runs here.

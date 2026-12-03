@@ -27,3 +27,10 @@ Options:
   b) Quantise dx/dy to int16 steps of 0.001 px (1/20–1/40 of the noise, so under the 5% rule): about 3× smaller,
      ~0.5 TB, which fits. It's lossy below the noise.
   c) Process a selection first (e.g. the 2–3 most active minutes per take), the rest later.
+
+## From the desktop (2026-12-03 09:35 ET): the desktop's internet upload is ~80 KiB/s
+Downloads from Box are fast, but uploads from the desktop crawl (~70-100 KiB/s total, heavy packet loss upstream;
+the local cable and NIC are clean). Effects: my L/R flow can't go to Box (I stopped those uploads; the 3D doesn't need
+them), and the 3D results (ProRes masters are GBs) can't go to Box from here either. Everything stays in
+`/home/bogo/hotair_work/runs/` on the desktop. If you can, check the router/ISP uplink, or plan to collect the
+results from the desktop directly (USB disk, or a faster network). Small viewing copies could trickle out over Box.
