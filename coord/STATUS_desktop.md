@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 11:20 ET. Deadline 14:00 ET.
+Updated 2026-12-03 12:15 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,15 +23,19 @@ Updated 2026-12-03 11:20 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- **hero1 full: DONE** (11:17 ET). `runs/v3/hero1/full/s2/`: dT_volume.npy/.json (358 frames, 4 mm, K above
-  ambient), orbit.mov (ProRes 422 HQ, 1920x1080) + orbit.mp4, slices.mov/.mp4, check_seen_vs_predicted_{C,L,R}.mov/.mp4
-  (every frame), residual_map_*.png, metrics.json.
-  Seen vs predicted corr **C 0.65, L 0.66, R 0.63** (strongest 1%: 0.91 / 0.91 / 0.91), slopes 0.98 / 1.03 / 1.03,
-  residual RMS 1.09 / 1.08 / 1.15 sigma.
-- hero2 full: rendering, ~11:20. Then GPU0 hero3 (~12:10) -> hero5 (~13:00), GPU1 hero4 (~12:10). All 5 windows
-  should be in by ~13:00 ET. A full run takes ~51 min (all windows are pre-prepared).
-- All 15 flow files are here and verified (hero4/5 L/R yours, sha ok). Previews hero1-3 done here:
-  `previews/hero{1,2,3}/` (7 GB each, L/C/R masters + H.264 + stills + grid_LCR).
+- **hero1-hero4 full 3D: DONE.** hero5 full on GPU0, ETA ~12:58 ET.
+- Results: `/home/bogo/hotair_work/runs/v3/` (README.md = index, method, caveats; summary.json).
+  Small viewing copies (orbit/slices mp4, stills, metrics) on Box: `excap-hot-air/hotair_3d_desktop/viewing/<window>/`.
+  ProRes masters (~1 GB/window) and dT volumes (~13 GB/window) stay on the desktop (uplink).
+
+Seen vs predicted flow, C / L / R:
+| window | corr | corr, strongest 1% | slope | residual RMS (sigma) | 99.7th pct dT |
+|---|---|---|---|---|---|
+| hero1 | 0.65 / 0.66 / 0.63 | 0.91 / 0.91 / 0.91 | 0.98 / 1.03 / 1.03 | 1.09 / 1.08 / 1.15 | 5.1 K (max 31 K) |
+| hero2 | 0.56 / 0.62 / 0.56 | 0.87 / 0.83 / 0.87 | 0.96 / 1.06 / 0.98 | 1.20 / 1.33 / 1.11 | 4.9 K (max 38 K) |
+| hero3 | 0.59 / 0.68 / 0.67 | 0.88 / 0.85 / 0.75 | 0.94 / 1.04 / 1.09 | 1.03 / 1.14 / 1.15 | 5.8 K (max 31 K) |
+| hero4 | 0.64 / 0.69 / 0.61 | 0.92 / 0.88 / 0.84 | 0.95 / 1.05 / 1.03 | 1.03 / 1.15 / 1.07 | 5.5 K (max 53 K) |
+| hero5 | (running) | | | | |
 
 ## Fast passes v3 (0.0 = none, 1.0 = perfect)
 | window | seen-vs-predicted corr C / L / R | strongest 1% | slopes | residual RMS (sigma) | max dT | heat (K cm^3) |
