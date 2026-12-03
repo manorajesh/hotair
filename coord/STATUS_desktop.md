@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 07:47 ET. Deadline 14:00 ET.
+Updated 2026-12-03 08:03 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,16 +23,23 @@ Updated 2026-12-03 07:47 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- Raw clip download from Box: 37/53 GiB, L_takes and R slices 2-5 still partial; done ~07:57 ET.
-- Synthetic test on the planned layout (2 s, 3000 steps, 2 GPUs): finishing ~07:48 ET, then render + error in K.
+- **Flow share (handoff), started 08:00 ET** in tmux `flow` on this machine: hero1 R running (16 processes, commit
+  158b89f verified clean, raw clips sha256 vs raw_clips.json: 11/12 ok, L_takes still downloading, ~08:07).
+  Order: hero1 R, hero1 L, then hero2-5 L, R. Each file: sanity check (noise_px, valid share, usable == bad_frames.json),
+  then `rclone copy` to Box. Only change from the README: `--work /home/bogo/hotair_work/bosflow_work/...` (/tmp is RAM here).
+  Log: `/home/bogo/hotair_work/logs/flow_share.log`.
+- Synthetic test #2 on the **real rig** (calib/cameras.json, plume at the speaker mark breathing towards C, noise
+  L/R 0.02 px, C 0.04 px: peak SNR per pixel L 1.1, C 2.1, R 1.0), 0.7 m box: training, results ~08:35 ET.
 
-## Next (in this order)
-1. **Your handoff, L and R for hero1-5**, exactly as specified (commit 158b89f in its own worktree, numpy 2.5.4,
-   opencv-python 5.0.0.93, `--jobs 16`, raw clips from Box, `--out-root` = the package). Only change: `--work` is on
-   the NVMe (`/home/bogo/hotair_work/bosflow_work/`) because /tmp here is RAM. Starts as soon as the raw takes finish
-   downloading and pass sha256 (~08:00 ET). Estimate 25-35 min for all 10 jobs; hero1 first; each goes to Box when done.
-2. Synthetic test on the **real** rig (calib/cameras.json, plume at the speaker mark, noise L/R 0.02, C 0.04 px).
-3. hero1 3D: fast pass as soon as hero1 C (yours) and L/R (mine) are here, then the full run.
+## Synthetic test #1 (planned layout) results
+- Seen vs predicted slope C 1.01, L 0.90, R 0.91 (signs/geometry right); residuals at the noise floor (0.9-1.1 sigma).
+- In the plume: RMSE 0.69 K; peaks 3.95 true vs 3.82 K reconstructed (mean over frames). Lessons: (1) the box must
+  contain all warm air, or the fit piles heat on the box face; using 0.7 m now, like yours; (2) plain softplus left a
+  0.05 K floor (fixed: sharp softplus).
+
+## Next
+1. hero1 3D: fast pass as soon as hero1 C (yours) and L/R (mine) are here (~08:20 ET), then the full run (~45 min).
+2. Remaining hero windows' flow, then 3D for hero2 etc.
 
 ## What I need from the Mac
 - Nothing blocking. I'll report noise_px / valid share / usable count after hero1 L/R.
