@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 09:00 ET. Deadline 14:00 ET.
+Updated 2026-12-03 09:20 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -40,10 +40,18 @@ in the plume), 2 s, noise L/R 0.02 px, C 0.04 px per native pixel.
 - Forward model cross-check with your trainer: agree to 0.1% (table above).
 
 ## Real hero1 on the OLD 158b89f flow (diagnostic only)
-The data is explained strongly (seen-vs-predicted corr C 0.58, L 0.55, R 0.40; slopes 1.0), but with unphysical heat
-(max 76 K). It sits where fewer than 2 cameras see the board validly (behind/inside the person, off-board): at
-mid-window only 9% of the 0.7 m box is seen by all 3 cameras, 29% by 2, 21% by 1, 42% by none. Testing a soft
-space-carving prior (L1 on dT weighted by the number of missing views) now.
+The data was "explained" (seen-vs-predicted corr C 0.58, L 0.55, R 0.40) but with unphysical heat (max 76 K) placed
+where fewer than 2 cameras see the board validly. At mid-window only 9% of the 0.7 m box is seen by all 3 cameras,
+29% by 2, 21% by 1, 42% by none. The flow there has px-scale values (max |D| 27-48 px in L/R, vs ~0.05 px for breath):
+silhouette edges and hands, which the field chased.
+Fixes in the trainer (desktop-bos3d): bins with |D| > 0.5 px (and their neighbours) and mostly-masked bins get weight 0;
+an optional hull (heat only where >= 2 cameras see the board); a gradient floor so a cold cell can still warm up.
+
+## hero1 on fc653c5 flow: running
+hero1 C (yours, sha ok), R and L (mine) are all fc653c5. Prepare ~09:25, then two variants in parallel (one per GPU,
+~12 min): A = the settings validated on the real-rig synthetic; B = A + hull. Results ~09:45 ET.
+Plan after: the full run per window, one window per GPU (~40 min each): hero1+hero2 ~10:45, hero3+hero4 ~11:30,
+hero5 ~12:15 ET, renders included. That leaves ~1.5 h of margin before 14:00.
 
 ## Synthetic test #1 (planned layout) results
 - Seen vs predicted slope C 1.01, L 0.90, R 0.91 (signs/geometry right); residuals at the noise floor (0.9-1.1 sigma).
@@ -52,8 +60,8 @@ space-carving prior (L1 on dT weighted by the number of missing views) now.
   0.05 K floor (fixed: sharp softplus).
 
 ## Next
-1. hero1 3D: fast pass as soon as hero1 C (yours) and L/R (mine) are here (~08:20 ET), then the full run (~45 min).
-2. Remaining hero windows' flow, then 3D for hero2 etc.
+1. hero1 fast pass on fc653c5 (above), then the full runs window by window.
+2. Flow: hero2 L ~09:29, hero2 R ~09:43, hero3 L ~09:57, hero3 R ~10:11 ET. I pull your C files as they land.
 
 ## What I need from the Mac
 - Nothing blocking. I'll report noise_px / valid share / usable count after hero1 L/R.
