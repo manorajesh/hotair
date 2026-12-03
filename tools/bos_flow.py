@@ -33,6 +33,8 @@ def main():
     base = os.path.dirname(os.path.abspath(a.job))
     if a.raw_dir:
         job["raw_dir"] = os.path.abspath(a.raw_dir)
+    if job.get("refs_cache_dir") and not os.path.isabs(job["refs_cache_dir"]):   # relative to --out-root
+        job["refs_cache_dir"] = os.path.normpath(os.path.join(os.path.abspath(a.out_root), job["refs_cache_dir"]))
     if not os.path.isabs(job["out"]):                # flow/<window>/<camera>.npz under --out-root
         job["out"] = os.path.normpath(os.path.join(os.path.abspath(a.out_root), job["out"]))
     if a.out:

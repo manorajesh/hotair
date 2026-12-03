@@ -944,6 +944,29 @@ def cmd_deliver_flow(cfg):
         print(f"  copied to {remote}")
 
 
+def cmd_jobs_takes(cfg):
+    """bos_rig.py jobs-takes rig.json JOBDIR [WINDOW_S]: v2 jobs (blosc2 folders) covering every speaker segment of
+    every take in consecutive windows (default 10 s), all three cameras; references cached per take segment."""
+    jobdir = sys.argv[3]
+    wlen = float(sys.argv[4]) if len(sys.argv) > 4 else 10.0
+    T = json.load(open(os.path.join(cfg["out"], "takes.json")))["takes"]
+    wins = []
+    for tk in T:
+        for s0, s1 in tk["speaker_segments_s"]:
+            n = max(1, int(np.ceil((s1 - s0) / wlen)))
+            edges = np.linspace(s0, s1, n + 1)
+            for a, b in zip(edges[:-1], edges[1:]):
+                wins.append(dict(name=f"{tk['name']}_{a:07.2f}", take=tk["name"], t0_s=float(a), t1_s=float(b)))
+    paths = make_jobs(cfg, wins, jobdir, None)
+    for p in paths:
+        j = json.load(open(p))
+        j["params"]["store"] = "b2"
+        j["out"] = f"flow_takes/{j['window']['take']}/{j['window']['name']}/{j['camera']}"
+        j["refs_cache_dir"] = "refs_cache"
+        json.dump(j, open(p, "w"), indent=1)
+    print(f"  {len(wins)} windows x {len(cfg['cameras'])} cameras = {len(paths)} jobs in {jobdir}")
+
+
 def cmd_jobs(cfg):
     """bos_rig.py jobs rig.json windows.json JOBDIR FLOWROOT"""
     w = json.load(open(sys.argv[3]))["windows"]
@@ -1005,7 +1028,7 @@ def main():
         return cmd_clip(cfg, sys.argv[3], float(sys.argv[4]), float(sys.argv[5]), sys.argv[6])
     {"inventory": cmd_inventory, "sync": cmd_sync, "thumbs": cmd_thumbs, "takes": cmd_takes,
      "calib-detect": cmd_calib_detect, "calib-dense": cmd_calib_dense,
-     "calib-fit": cmd_calib_fit, "scan": cmd_scan, "package-base": cmd_package_base, "jobs": cmd_jobs, "deliver-flow": cmd_deliver_flow}[sys.argv[1]](cfg)
+     "calib-fit": cmd_calib_fit, "scan": cmd_scan, "package-base": cmd_package_base, "jobs": cmd_jobs, "jobs-takes": cmd_jobs_takes, "deliver-flow": cmd_deliver_flow}[sys.argv[1]](cfg)
 
 
 if __name__ == "__main__":
