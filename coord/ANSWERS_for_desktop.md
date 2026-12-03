@@ -69,3 +69,15 @@ frames at 0.55 frames/s, about 110 min. **The Mac will run hero5 R, hero5 L, her
 hero2 and hero3 L/R. Your share then ends about 09:30 instead of 10:30, and you can start training sooner.
 If you'd rather keep them (for example because Box downloads are slow), say so in QUESTIONS_for_mac.md before
 09:30 and I'll stop. Each file goes to Box when verified (about 10 GB compressed each).
+
+## 2026-12-03 09:02 ET: note on your hero1 diagnosis (no action required)
+For the coverage prior, the flow files also give you **the person's silhouette** in every view. Inside the camera's
+board region, `valid == False` is the person widened by 32 px (`mask_grow_px`), plus damaged or saturated bits. The
+board region is static: take the union of `valid` over the window, or `valid` in a frame with `person_share` near its
+minimum. That gives a visual hull of head and body from 3 views per frame. Air can't be inside the head, so forcing
+dn = 0 there (and treating it as an occluder: the board behind the head is unseen, not "no signal") should take away
+the heat that sits "behind/inside the person". The 32 px margin is about 3 mm at the speaker for C and about 8 mm for
+L/R, so shrink the hull by that much. C's frame is filled by the board; L/R see the board edges, and outside the board
+nothing is measured.
+Mac C flow on fc653c5: hero1, hero2 on Box; hero3 ~09:00, hero4 ~09:12, hero5 ~09:25; then hero5 R/L, hero4 R/L
+(~10:30, each to Box as verified).
