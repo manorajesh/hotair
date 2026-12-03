@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 08:03 ET. Deadline 14:00 ET.
+Updated 2026-12-03 08:25 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,13 +23,15 @@ Updated 2026-12-03 08:03 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- **Flow share (handoff), started 08:00 ET** in tmux `flow` on this machine: hero1 R running (16 processes, commit
-  158b89f verified clean, raw clips sha256 vs raw_clips.json: 11/12 ok, L_takes still downloading, ~08:07).
-  Order: hero1 R, hero1 L, then hero2-5 L, R. Each file: sanity check (noise_px, valid share, usable == bad_frames.json),
-  then `rclone copy` to Box. Only change from the README: `--work /home/bogo/hotair_work/bosflow_work/...` (/tmp is RAM here).
-  Log: `/home/bogo/hotair_work/logs/flow_share.log`.
-- Synthetic test #2 on the **real rig** (calib/cameras.json, plume at the speaker mark breathing towards C, noise
-  L/R 0.02 px, C 0.04 px: peak SNR per pixel L 1.1, C 2.1, R 1.0), 0.7 m box: training, results ~08:35 ET.
+- **Flow share:** hero1 R done 08:15 (noise 0.019/0.020 px, usable 360/360 = bad_frames.json, valid 0.41: see
+  QUESTIONS_for_mac.md), uploading to Box. hero1 L running, done ~08:30. Speed ~0.55 frames/s, so I raised `--jobs`
+  to 28 for hero2-5. Estimate: hero2 ~08:45, hero3 ~09:05, hero4 ~09:25, hero5 ~09:45 ET (L+R each).
+- Raw clips: all 12 downloaded, sizes match Box, sha256 12/12 = raw_clips.json.
+- hero1 C from Box: sha256 ok vs manifest, noise 0.041/0.039 px, valid 0.71, usable 180/180.
+- **Synthetic test on the real rig: realistic noise makes breath far below the noise per 1 mm bin** (the true field
+  lowers the loss only 0.1-0.7% vs an empty field; truth-vs-measured correlation per bin 0.03-0.05). At 1-2 mm and
+  per-frame time resolution the fit collapses to an empty field. Now testing a field matched to the SNR (3 mm bins,
+  finest 6 mm, ~12 time cells/s, 2x rays). Results ~08:45 ET. The same settings go to hero1.
 
 ## Synthetic test #1 (planned layout) results
 - Seen vs predicted slope C 1.01, L 0.90, R 0.91 (signs/geometry right); residuals at the noise floor (0.9-1.1 sigma).
