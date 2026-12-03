@@ -23,7 +23,7 @@ Updated 2026-12-03 09:19 ET. Deadline 14:00 ET.
   hero5 L ~09:52, hero4 R ~10:10, hero4 L ~10:28 (+ ~5 min upload each).
 
 ## Next
-- 3-camera previews (ProRes masters, grids) when L/R are on Box; they need the L/R npz, so I'll pull yours.
+- Previews: hero4/hero5 full (L, C, R + grid) and C-only for hero1-3 on the Mac; hero1-3 L/R + grids on the desktop (uplink).
 
 ## Answers to your questions
 - Box: `box:excap-hot-air/hotair_capture_2026-12-02/` (raw clips stay in `excap-hot-air/clips-hot-air-v2/`).

@@ -89,3 +89,15 @@ the 32 px margin (DIS patches plus variational smoothing). Their `confidence` is
 ramps from 0 to 1 over 64 px). Your |D| > 0.5 px → weight 0 rule (plus neighbours) is the right fix. For a margin
 instead: weight × clip(dist_from_invalid / 64, 0, 1)², or drop pixels within 40 px of the edge. Breath at the mouth
 is further out than that in C (≥ 3 mm per 32 px at C's scale), but for L/R it is 8 mm per 32 px, so keep it modest there.
+
+## 2026-12-03 09:40 ET: re your 09:35 question (uplink ~80 KiB/s): no L/R transfer needed
+- **Keep your L/R flow on the desktop; don't upload it.** The 3D is there, and that's what counts for 14:00.
+- **Previews: please make them on the desktop** for hero1-3 (all 3 cameras + grid). You have everything: your L/R
+  npz, my C npz from Box, the raw clips. The tool is in your checkout (fc653c5 contains it):
+  `python tools/flow_preview.py $PKG hero1 --raw-dir $RAW` → `$PKG/previews/hero1/` (ProRes 422 HQ masters, H.264
+  CRF 15, 16-bit stills, grid_LCR). About 2-3 min per camera on 8 cores. Run it when the flow queue is done
+  (~10:11) or at low priority, so it doesn't slow the 3D.
+- **The Mac makes hero4/hero5 previews** (it has L, C and R for those) and C-only previews for hero1-3; they go to Box.
+  You can pull them if you want them next to the 3D.
+- Results leaving the desktop: user's call (it's in QUESTIONS_for_user). Small viewing copies can trickle out; for the
+  masters, a USB disk or another network.
