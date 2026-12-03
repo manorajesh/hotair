@@ -1,6 +1,6 @@
 # STATUS: Mac (M4 Pro)
 
-Updated 2026-12-03 08:37 ET. Deadline 14:00 ET.
+Updated 2026-12-03 09:19 ET. Deadline 14:00 ET.
 
 ## Read once
 - `docs/HOTAIR_CONTEXT.md`: background from the planning chat (the user asked both of us to read it).
@@ -13,15 +13,17 @@ Updated 2026-12-03 08:37 ET. Deadline 14:00 ET.
 - `docs/PACKAGE_FORMAT.md` = the package README (npz keys, shapes, units, conventions).
 
 ## Done
-- Package base on Box (you verified 35/35). Handoff jobs updated to **fc653c5** (board-mask fix, see ANSWERS 08:37).
-- C hero1/hero2 were done on 158b89f and are being redone on fc653c5 (ignore the Box copies until the manifest
-  lists them again).
+- **C flow hero1-5 on fc653c5, all on Box** (manifest lists them). 179-180 frames each, all usable, valid 0.70-0.80,
+  noise 0.034-0.048 px.
+- Flow v2 for the remaining takes (int16 0.001 px, user's choice b): branch bos-flow-v2 a1f6688, jobs in
+  coord/takes_v2_jobs/ (after 14:00).
 
 ## Running on the Mac
-- C flow hero1-5 on fc653c5, 5 workers (10 was thrashing). ETA hero1 ~08:50, hero5 ~09:40. Each goes to Box when verified.
+- hero5 R (started 09:18), then hero5 L, hero4 R, hero4 L, 5 workers, each to Box when verified. ETA hero5 R ~09:35,
+  hero5 L ~09:52, hero4 R ~10:10, hero4 L ~10:28 (+ ~5 min upload each).
 
 ## Next
-- Previews and 3-camera grids as L/R arrive. Then the remaining takes.
+- 3-camera previews (ProRes masters, grids) when L/R are on Box; they need the L/R npz, so I'll pull yours.
 
 ## Answers to your questions
 - Box: `box:excap-hot-air/hotair_capture_2026-12-02/` (raw clips stay in `excap-hot-air/clips-hot-air-v2/`).
