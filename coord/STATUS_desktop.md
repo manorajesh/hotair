@@ -37,6 +37,7 @@ Not bit-identical. 12-frame reruns against the Mac's delivered files:
 | model | 3D corr vs truth | RMSE box / warm (K) | bias on >2 K air | heat ratio | breath centroid err x/y/z (cm) | breath peak ratio | image fit C/L/R |
 |---|---|---|---|---|---|---|---|
 | v3 | 0.30 | 0.50 / 1.45 | -1.85 K | 0.89 | 2.4 / 1.1 / 3.3 | 0.73 | 0.63 / 0.65 / 0.77 |
+| v3, L+R only | 0.22 | 0.53 / 1.62 | -2.15 K | 0.66 | 2.4 / 0.5 / 4.0 | 0.99 | held-out C 0.08 (0.03 no affine); L 0.64, R 0.76 |
 The image fit matches the real data's (0.65 / 0.61 / 0.63), so the synthetic is about as hard as reality, yet the 3D
 field correlates only 0.30 with the truth: **v3 fits the images but most 3D detail is wrong.**
 
@@ -49,8 +50,9 @@ field correlates only 0.30 with the truth: **v3 fits the images but most 3D deta
   prediction is uncorrelated with v3's (-0.01) although their 3D fields correlate 0.50 (0.58 time-averaged).
 - No skill at coarse scales either: with 24 mm spatial blur and/or full-window averaging, held-out corr <= 0.1
   (full fit 0.92 on the same smoothing).
-- Running now: the same test on the synthetic (train L+R, predict C, truth known). If two views predict the third
-  there, the real data has a fixable inconsistency (calibration/sync); if not, it's the rig's information limit.
+- **Same test on the synthetic (perfect calibration and sync): held-out C 0.08 (0.03 without the affine term).**
+  Same as real, so the real cameras are consistent; this is the information limit of 3 views with the v3 model,
+  not a calibration/sync problem. Supported: breath position within ~2-4 cm, timing; not supported: fine structure.
 
 ### Presentation still (user request)
 hero3 t=331.58 s, breath = frame minus 1.5 s running mean, > 1 K, connected to the mouth only; 3840x2160 at 3 angles.
