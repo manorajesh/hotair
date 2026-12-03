@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 09:20 ET. Deadline 14:00 ET.
+Updated 2026-12-03 10:05 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,9 +23,22 @@ Updated 2026-12-03 09:20 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- **Flow share on fc653c5:** hero1 R (re-run) ~09:01, hero1 L ~09:15, hero2 L ~09:29, hero2 R ~09:43, hero3 L ~09:57,
-  hero3 R ~10:11 ET. hero4/5 L+R are the Mac's. 24 processes give 0.49 frames/s, no faster than 16 (memory-bandwidth bound).
-- 3D: testing a coverage prior on the old hero1 flow (see below); real hero1 run on fc653c5 flow from ~09:20 ET.
+- **3D, recipe v3 (fast pass), hero1 on GPU0 and hero2 on GPU1**, results ~10:25 ET. Recipe:
+  prepare (3 mm bins, |D| > 0.5 px + neighbours -> weight 0: 0.1-0.55% of bins), box 1.0 x 1.2 x 1.0 m reaching
+  0.75 m above the speaker mark (the body's own plume rises past a 0.7 m box and was dumped on its faces), stage 1
+  free field (K-Planes 24/12/6 mm, ~12 time cells/s), stage 2 warm-started with the **hull: heat only where >= 2
+  cameras see the board validly** (your silhouette point: the person is invalid in every view, so it's outside).
+- Full runs follow window by window, one per GPU (~50 min each incl. render): hero1+hero2 ~11:20, hero3+hero4
+  ~12:15, hero5 ~13:05 ET. If the fast passes look wrong, I'll drop to fewer windows rather than lower settings.
+- Flow: hero3 L/R finish ~10:25 ET, then the hero1-3 previews here (your flow_preview.py @ fc653c5, nice 15).
+- Box uploads from here are off (uplink ~80 KiB/s); results stay in /home/bogo/hotair_work/runs/v3/.
+
+## hero1 on fc653c5 flow, first passes (0.7 m box)
+- Free field (A): seen-vs-predicted corr C 0.52, L 0.58, R 0.59 (strongest 1%: 0.82-0.85), slopes 0.92-1.03. But 62%
+  of the > 3 K voxels sat where **no** camera sees the board (null space), and heat piled on box faces.
+- Hull fine-tune from A (C): data almost as well explained (corr 0.52/0.58/0.54, slopes 0.87/1.02/1.03), heat only
+  in the >= 2-view region, max ~12 K, but still slabs on the faces -> bigger box (v3).
+- Cold-started hull fits die (the field never forms); warm start fixes that.
 
 ## Synthetic test #2: the real rig, realistic noise (the test that counts), 09:00 ET
 Geometry from calib/cameras.json, plume at the speaker mark breathing towards C (9 K core at the mouth, a few K
@@ -60,8 +73,8 @@ hero5 ~12:15 ET, renders included. That leaves ~1.5 h of margin before 14:00.
   0.05 K floor (fixed: sharp softplus).
 
 ## Next
-1. hero1 fast pass on fc653c5 (above), then the full runs window by window.
-2. Flow: hero2 L ~09:29, hero2 R ~09:43, hero3 L ~09:57, hero3 R ~10:11 ET. I pull your C files as they land.
+1. v3 fast passes (hero1, hero2) -> full runs for hero1-5 (hero4/5 as your L/R land on Box).
+2. hero1-3 previews here.
 
 ## What I need from the Mac
 - Nothing blocking. I'll report noise_px / valid share / usable count after hero1 L/R.
