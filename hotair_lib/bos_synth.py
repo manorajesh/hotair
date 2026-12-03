@@ -47,8 +47,24 @@ def rig_cameras(cfg=None):
 
 
 # ---------------------------------------------------------------- plume
+PLUME = dict(mouth=np.zeros(3), R=np.eye(3))     # local plume frame (mouth at 0, breath along +x, y down) -> world
+
+
+def set_plume(mouth, breath_dir, down=(0, 1, 0)):
+    """Place the synthetic speaker: mouth position and breathing direction in world coordinates."""
+    x = np.asarray(breath_dir, float)
+    x = x / np.linalg.norm(x)
+    y = np.asarray(down, float) - np.dot(down, x) * x
+    y = y / np.linalg.norm(y)
+    PLUME.update(mouth=np.asarray(mouth, float), R=np.stack([x, y, np.cross(x, y)], 1))
+
+
 def plume_blobs(t, seed=0):
-    """Gaussian blobs (centre (3,), radius, amplitude K) of the breath at time t (s)."""
+    """Gaussian blobs (world centre (3,), radius, amplitude K) of the breath at time t (s)."""
+    return [(PLUME["mouth"] + PLUME["R"] @ c, r, A) for c, r, A in _plume_local(t, seed)]
+
+
+def _plume_local(t, seed=0):
     rng = np.random.default_rng(seed)
     blobs = []
     # a long exhale ("haaaa") from 0.1 to 0.9 s, then a short puff at 1.2 s
@@ -187,13 +203,29 @@ def bent_ray_check(cams, lo, hi, t=0.5, n_rays=64, device="cuda", log=print):
     return errs
 
 
-def make_package(root, duration=2.0, stride=4, snr=None, seed=0, device="cuda", log=print, t_start=100.0):
-    """Write a synthetic capture package. stride: flow-grid pixels per native pixel (the real package may use 1)."""
+def cameras_from_package(pkg_root):
+    """The real rig: poses, intrinsics and board planes from a package's calib/cameras.json."""
+    from .package import Package
+    pk = Package(pkg_root)
+    fps = {"L": 60000 / 1001, "R": 60000 / 1001, "C": 30000 / 1001}
+    return {k: dict(K=c.K, R=c.R, t=c.t, width=c.width, height=c.height, fps=c.fps or fps.get(k, 29.97),
+                    board_point=c.board_point, board_normal=c.board_normal) for k, c in pk.cameras().items()}
+
+
+def make_package(root, duration=2.0, stride=4, snr=None, noise_px=None, cams=None, mouth=None, breath_dir=None,
+                 seed=0, device="cuda", log=print, t_start=100.0):
+    """Write a synthetic capture package. stride: flow-grid pixels per native pixel (the real package uses 1).
+    noise_px: per-camera noise (native px per flow pixel); otherwise snr: peak |D| / noise."""
     import torch
     import torch.nn.functional as Fn
     snr = snr or {"L": 1.2, "C": 4.0, "R": 1.2}          # peak |D| / noise per flow pixel, from the earlier tests
-    cams = rig_cameras()
-    lo, hi = np.array([-0.12, -0.25, -0.18]), np.array([0.42, 0.10, 0.18])   # region for the ground-truth integral
+    cams = cams or rig_cameras()
+    if mouth is not None:
+        set_plume(mouth, breath_dir if breath_dir is not None else [1, 0, 0])
+    else:
+        set_plume(np.zeros(3), [1, 0, 0])
+    m = PLUME["mouth"]
+    lo, hi = m - 0.30, m + 0.30                              # region for the ground-truth integral
     rig = Rig(_Prep(cams, lo, hi).d, device)
     rng = np.random.default_rng(seed)
     gen = torch.Generator(device=device)
@@ -212,7 +244,7 @@ def make_package(root, duration=2.0, stride=4, snr=None, seed=0, device="cuda", 
         g = rig.geometry(cit, uu, vv)
         hitbox = g["s1"] > g["s0"]
         # the speaker's head (sphere behind the mouth) hides the board
-        hc = torch.tensor([-0.10, -0.03, 0.0], device=device)
+        hc = torch.tensor(PLUME["mouth"] + PLUME["R"] @ np.array([-0.10, -0.03, 0.0]), dtype=torch.float32, device=device)
         oc = g["C"] - hc
         bq = (oc * g["d"]).sum(-1)
         head = (bq * bq - ((oc * oc).sum(-1) - 0.095 ** 2)) > 0
@@ -224,7 +256,7 @@ def make_package(root, duration=2.0, stride=4, snr=None, seed=0, device="cuda", 
             clean[i, idx] = true_flow(rig, cit[idx], uu[idx], vv[idx], plume_blobs(tt - t_start))
         clean = clean.view(nF, H, W, 2)
         peak = float(torch.quantile(clean.norm(dim=-1).flatten()[::7], 0.9995))
-        sigma = peak / snr[k]
+        sigma = float(noise_px[k]) if noise_px else peak / snr[k]
         # spatially correlated noise like DIS flow (~8 native px patches), plus a few outliers and a little shake
         ks = max(1.0, 3.0 / stride)
         rad = int(3 * ks) + 1
@@ -247,14 +279,15 @@ def make_package(root, duration=2.0, stride=4, snr=None, seed=0, device="cuda", 
                  confidence=conf.numpy(), valid=valid.numpy(), t=ts, scale_to_native=np.float32(stride),
                  noise_px=np.float32(sigma), ref_frames=np.array([0, 10]), removed_shake=shake.astype(np.float32))
         meta[k] = dict(peak_px=peak, sigma_px=sigma, frames=nF)
-        log(f"  synthetic {k}: {W}x{H} flow grid (x{stride}), {nF} frames at {c['fps']} fps, peak |D| {peak:.3f} px, "
-            f"noise {sigma:.3f} px per flow pixel (SNR {snr[k]:g}), head hides {head.float().mean() * 100:.0f}% of the frame")
+        log(f"  synthetic {k}: {W}x{H} flow grid (x{stride}), {nF} frames at {c['fps']:.3f} fps, peak |D| {peak:.3f} px, "
+            f"noise {sigma:.3f} px per flow pixel (peak SNR {peak / sigma:.1f}), head hides {head.float().mean() * 100:.0f}% of the frame")
     json.dump({"reference_camera": "C", "cameras": {k: dict(
         fx=c["K"][0, 0], fy=c["K"][1, 1], cx=c["K"][0, 2], cy=c["K"][1, 2], width=c["width"], height=c["height"], fps=c["fps"],
         R=c["R"].tolist(), t=c["t"].tolist(), board_plane=dict(point=c["board_point"].tolist(), normal=c["board_normal"].tolist()),
         method="synthetic", error=0.0) for k, c in cams.items()}}, open(os.path.join(root, "calib", "cameras.json"), "w"), indent=1)
     json.dump({"reference_camera": "C", "offsets": {k: 0.0 for k in cams}}, open(os.path.join(root, "sync", "offsets.json"), "w"))
     json.dump({"windows": [{"name": "w1", "start": t_start, "end": t_start + duration}]}, open(os.path.join(root, "sync", "takes.json"), "w"))
+    meta["plume"] = dict(mouth=PLUME["mouth"].tolist(), R=PLUME["R"].tolist(), t_start=t_start)
     json.dump(meta, open(os.path.join(root, "synthetic.json"), "w"), indent=1)
     files = [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if not f.startswith(".")]
     json.dump({"files": [{"path": p, "size": os.path.getsize(os.path.join(root, p)), "sha256": sha256_file(os.path.join(root, p))}
@@ -262,9 +295,14 @@ def make_package(root, duration=2.0, stride=4, snr=None, seed=0, device="cuda", 
     return cams, meta
 
 
-def evaluate(run_dir, t_start=100.0, device="cuda:0", log=print):
+def evaluate(run_dir, t_start=100.0, device="cuda:0", log=print, pkg_root=None):
     """Compare a run's dT_volume.npy with the true plume: errors in kelvin, and a slice figure."""
     import cv2
+    if pkg_root and os.path.exists(os.path.join(pkg_root, "synthetic.json")):
+        pl = json.load(open(os.path.join(pkg_root, "synthetic.json"))).get("plume")
+        if pl:
+            PLUME.update(mouth=np.array(pl["mouth"]), R=np.array(pl["R"]))
+            t_start = pl.get("t_start", t_start)
     from .bos_render import LUT_DIV, LUT_HEAT, colorbar, colorize, label
     vol = np.load(os.path.join(run_dir, "dT_volume.npy"), mmap_mode="r")
     meta = json.load(open(os.path.join(run_dir, "dT_volume.json")))
