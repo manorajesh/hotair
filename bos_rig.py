@@ -675,9 +675,14 @@ def deliver(cfg, rels):
         src, dst = os.path.join(build, rel), os.path.join(outbox, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         tmp = dst + ".part"
-        shutil.copy2(src, tmp)
-        if sha256(tmp) != sha256(src):
-            raise RuntimeError(f"copy of {rel} does not match")
+        if os.path.getsize(src) > 50e6:             # big files: hard link (same disk, no second copy)
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            os.link(src, tmp)
+        else:
+            shutil.copy2(src, tmp)
+            if sha256(tmp) != sha256(src):
+                raise RuntimeError(f"copy of {rel} does not match")
         os.replace(tmp, dst)
     files = write_manifest(outbox)
     print(f"  delivered {len(rels)} file(s); outbox manifest lists {len(files)} files, "
@@ -893,6 +898,52 @@ def make_jobs(cfg, windows, outdir, flow_root):
 
 # ----------------------------------------------------------------------------------------------- clip
 
+def verify_flow(path):
+    """Checks a flow npz: keys, shapes, dtypes, finite values, valid/usable sanity. Returns a summary dict."""
+    z = np.load(path)
+    need = ["dx", "dy", "valid", "confidence", "t", "frame_index", "usable", "scale_to_native", "noise_px",
+            "shake_global", "shake_rows", "shake_cols", "ref_frames", "meta"]
+    miss = [k for k in need if k not in z.files]
+    assert not miss, f"missing keys {miss}"
+    T = len(z["t"])
+    s = int(z["scale_to_native"])
+    for k in ("dx", "dy", "valid", "confidence"):
+        assert z[k].shape == (T, 2160 // s, 3840 // s), (k, z[k].shape)
+    assert z["dx"].dtype == np.float16 and z["valid"].dtype == bool
+    assert np.all(np.diff(z["frame_index"]) == 1), "frames not consecutive"
+    assert np.all(np.diff(z["t"]) > 0)
+    dx = z["dx"]
+    assert np.isfinite(dx[:, ::8, ::8]).all() and np.isfinite(z["dy"][:, ::8, ::8]).all()
+    meta = json.loads(str(z["meta"]))
+    return dict(frames=T, valid=float(z["valid"][:, ::4, ::4].mean()), usable=int(z["usable"].sum()),
+                noise_px=[float(x) for x in z["noise_px"]], t=[float(z["t"][0]), float(z["t"][-1])],
+                p99_abs=float(np.percentile(np.abs(dx[:, ::4, ::4][z["valid"][:, ::4, ::4]].astype(np.float32)), 99)),
+                size_gb=os.path.getsize(path) / 1e9, refs=[meta["references"]["A"]["half_vs_half_flow_rms_px"],
+                                                            meta["references"]["B"]["half_vs_half_flow_rms_px"]])
+
+
+def cmd_deliver_flow(cfg):
+    """bos_rig.py deliver-flow rig.json WINDOW CAM SRC_ROOT [--box REMOTE]: verify, move into the build, deliver to
+    the outbox, rclone copy (never sync) the new files to Box."""
+    import shutil, subprocess
+    w, k, src_root = sys.argv[3], sys.argv[4], sys.argv[5]
+    build, outbox = pkg_dirs(cfg)
+    rels = []
+    for ext in (".npz", ".json"):
+        rel = f"flow/{w}/{k}{ext}"
+        os.makedirs(os.path.dirname(os.path.join(build, rel)), exist_ok=True)
+        shutil.move(os.path.join(src_root, rel), os.path.join(build, rel))
+        rels.append(rel)
+    v = verify_flow(os.path.join(build, rels[0]))
+    print(f"  verified {rels[0]}: {json.dumps(v)}")
+    deliver(cfg, rels)
+    if "--box" in sys.argv:
+        remote = sys.argv[sys.argv.index("--box") + 1]
+        for rel in rels + ["manifest.json"]:
+            subprocess.run(["rclone", "copyto", os.path.join(outbox, rel), f"{remote}/{rel}"], check=True)
+        print(f"  copied to {remote}")
+
+
 def cmd_jobs(cfg):
     """bos_rig.py jobs rig.json windows.json JOBDIR FLOWROOT"""
     w = json.load(open(sys.argv[3]))["windows"]
@@ -954,7 +1005,7 @@ def main():
         return cmd_clip(cfg, sys.argv[3], float(sys.argv[4]), float(sys.argv[5]), sys.argv[6])
     {"inventory": cmd_inventory, "sync": cmd_sync, "thumbs": cmd_thumbs, "takes": cmd_takes,
      "calib-detect": cmd_calib_detect, "calib-dense": cmd_calib_dense,
-     "calib-fit": cmd_calib_fit, "scan": cmd_scan, "package-base": cmd_package_base, "jobs": cmd_jobs}[sys.argv[1]](cfg)
+     "calib-fit": cmd_calib_fit, "scan": cmd_scan, "package-base": cmd_package_base, "jobs": cmd_jobs, "deliver-flow": cmd_deliver_flow}[sys.argv[1]](cfg)
 
 
 if __name__ == "__main__":
