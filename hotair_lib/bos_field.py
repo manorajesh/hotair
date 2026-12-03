@@ -237,7 +237,7 @@ def build_model(spec):
             H = spec["hidden"]
             s.mlp = nn.Sequential(nn.Linear(C * s.nscale, H), nn.ReLU(), nn.Linear(H, H), nn.ReLU(), nn.Linear(H, 1))
             s.beta = float(spec.get("softplus_beta", 10.0))   # sharp softplus: ~0.001 K floor instead of ~0.05 K
-            nn.init.constant_(s.mlp[-1].bias, -0.3 if spec["warm_only"] else 0.0)
+            nn.init.constant_(s.mlp[-1].bias, -3.0 if spec["warm_only"] else 0.0)
             if not spec["warm_only"]:
                 nn.init.normal_(s.mlp[-1].weight, std=1e-3)
             s.register_buffer("halfsize", torch.tensor(spec["size"], dtype=torch.float32) / 2)
@@ -506,7 +506,10 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         f"{sum(p.numel() for p in params) / 1e6:.2f}M parameters; time cells {spec['nT']}; finest {spec['vox_mm'][-1]} mm")
     t_start = time.time()
     hist = []
+    beta_end = float(spec.get("softplus_beta", 10.0))
     for step in range(steps):
+        # warm-only output softplus(beta raw)/beta: learn with beta 1, then sharpen to beta_end (removes the floor)
+        model.beta = 1.0 + (beta_end - 1.0) * min(1.0, step / max(1, 0.5 * steps))
         loss_data = 0.0
         l1 = 0.0
         stats = []
@@ -551,9 +554,14 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         hist.append(stats)
         if rank == 0 and (step % s["log_every"] == 0 or step == steps - 1):
             m = np.mean(hist[-s["log_every"]:], 0)
+            with torch.no_grad():                         # max dT on a 32^3 grid at 5 times (the box mean hides a plume)
+                gg = torch.linspace(-1, 1, 32, device=device)
+                G = torch.stack(torch.meshgrid(gg, gg, gg, indexing="ij"), -1).view(-1, 3)
+                mx = max(float(model(G, torch.full((len(G),), float(tq), device=device)).max())
+                         for tq in torch.linspace(-0.8, 0.8, 5))
             el = time.time() - t_start
             log(f"  step {step:5d}  data " + " ".join(f"{k} {x:.3f}" for k, x in zip(rig.names, m)) +
-                f"  mean dT {float(sp):.4f} K  {el:.0f}s ({el / (step + 1):.3f} s/step)")
+                f"  mean dT {float(sp):.5f} K  max {mx:.2f} K  beta {model.beta:.1f}  {el:.0f}s ({el / (step + 1):.3f} s/step)")
     if rank == 0:
         torch.save(dict(state=model.state_dict(), spec=spec, settings=s, nuisance=[p.detach().cpu() for p in nuis],
                         nper=nper, history=np.array(hist)), os.path.join(outdir, "bos_field.pt"))
@@ -570,6 +578,11 @@ def train(prep_path, cfg, outdir, gpus=None, log_path=None):
     world = gpus or torch.cuda.device_count()
     log_path = log_path or os.path.join(outdir, "log.txt")
     if world > 1:
+        import socket
+        with socket.socket() as so:                      # a free port for the process group
+            so.bind(("127.0.0.1", 0))
+            os.environ["MASTER_PORT"] = str(so.getsockname()[1])
+        os.environ["MASTER_ADDR"] = "127.0.0.1"
         mp.spawn(train_worker, args=(world, prep_path, cfg, outdir, log_path), nprocs=world, join=True)
     else:
         train_worker(0, 1, prep_path, cfg, outdir, log_path)
