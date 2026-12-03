@@ -81,9 +81,9 @@ def dot_texture(ref):
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, disk(20))
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros_like(m)
-    for i in range(1, n):
-        if st[i, cv2.CC_STAT_AREA] > 0.01 * m.size:
-            keep[lab == i] = 1
+    if n > 1:                                     # the camera's own board = the largest textured region; other
+        big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))   # boards in view lie at another depth
+        keep[lab == big] = 1
     soft = np.clip((e - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
     return cv2.erode(keep, disk(12)) > 0, soft
 
@@ -108,7 +108,7 @@ class Measurer:
         self.blurB = cv2.GaussianBlur(refB, (0, 0), p["mask_blur_px"]) if refB is not None else self.blurA
         board, self.tex = dot_texture(refA)
         rb = np.minimum(self.blurA, self.blurB)
-        lit = rb > 0.35 * np.percentile(rb, 99)
+        lit = rb > 0.2 * np.percentile(rb, 99)         # dim but dotted parts of the board count (R's upper left)
         # near-saturated areas (lamps, glare) and their surroundings, judged on the BLURRED reference (single
         # white dots reach 255 at native resolution and must not count), widened by ~62 px (bos_single: 31 at 1920)
         sat = cv2.dilate((np.maximum(self.blurA, self.blurB) > 235).astype(np.uint8), disk(31)) > 0
