@@ -135,3 +135,14 @@ and earlier phone-shadowgraph data in the Mac's `local/` (not part of this captu
   files, 0 differences** in `excap-hot-air/mac_extras_2026-12-03/`.
 - **Package, 15:10 ET:** 130/130 files match `manifest.json` sha256 (local); `rclone check` 131 matching (manifest
   included), 0 differences.
+
+## Disk check (15:35 ET, read-only from the Mac): the remaining takes won't fit as things stand
+`/home` has **247 GB free**. The remaining takes in v2 need **~0.55 TB**: when the user chose "keep them on the
+desktop" there were ~834 GB free. Space that could be freed (the user's call):
+- the superseded flow `capture/flow_158b89f/` (18 GB);
+- the `runs/v3/*/full/s2/dT_volume.npy` files (~14 GB each, ~70 GB). They can be re-exported from `bos_field.pt` +
+  `hull.pt` in seconds per window (export_web.py does exactly that at any voxel size);
+- the old 3D passes (`runs/`, 122 GB in total) and `synth*`.
+
+Even then it's short by ~150-200 GB, so part of it needs an external disk or Box. Check `df` before starting the queue,
+and stop at ~50 GB free.
