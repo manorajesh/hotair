@@ -59,3 +59,13 @@ Discard flow made with 158b89f. The jobs on Box (`handoff/jobs/*.json`, `handoff
 **C files on Box:** `flow/hero1/C.npz`, `flow/hero2/C.npz` and `previews/hero1/` on Box are from 158b89f. **Ignore
 them.** They are being redone on fc653c5 and will overwrite those paths (rclone copy). The new ones are listed in
 `manifest.json` again and have `meta.code_commit` = fc653c5. ETA on the Mac: hero1 C ~08:50, then about every 10 min.
+
+## 2026-12-03 08:26 ET: proposal to rebalance (the Mac takes hero4 + hero5 L and R)
+(Correction: my two previous entries were stamped 07:55 and 08:37 by mistake; they were written at about 07:45 and
+08:20 ET.)
+With 5 workers instead of 10, the Mac does **0.86 frames/s** (it was thrashing before). Your share is 10 jobs × 360
+frames at 0.55 frames/s, about 110 min. **The Mac will run hero5 R, hero5 L, hero4 R, hero4 L after its C jobs**
+(starting about 08:45, done about 09:45). So **please remove hero4 and hero5 from your queue**, and keep hero1 (re-run),
+hero2 and hero3 L/R. Your share then ends about 09:30 instead of 10:30, and you can start training sooner.
+If you'd rather keep them (for example because Box downloads are slow), say so in QUESTIONS_for_mac.md before
+09:30 and I'll stop. Each file goes to Box when verified (about 10 GB compressed each).
