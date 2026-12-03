@@ -32,7 +32,7 @@ below).
 | hotair `bos-3cam-garage` | `f7ba9a5` | everything (driver, flow, previews, delivery) + `garage/` (the Mac's scripts, configs, jobs, web export) |
 | hotair `bos-3cam-garage` | `fc653c5` | **the flow code every hero file was made with** (`code_commit` in each npz meta) |
 | hotair `bos-flow-v2` | `a1f6688` | v2 storage for the remaining takes (flow math identical to fc653c5) |
-| hotair `coord` | this commit | coordination |
+| hotair `coord` | 8f12b30 (this file) | coordination |
 | mano.raje.sh `pages` | `67fd398` | the website, live |
 
 ## Reproduce the Mac's flow on the desktop
