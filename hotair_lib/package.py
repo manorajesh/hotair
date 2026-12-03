@@ -161,12 +161,13 @@ def parse_camera(name, c):
     if _first(ext, "convention", default="world_to_camera") in ("camera_to_world", "cam2world"):
         R, t = R.T, -R.T @ t
     b = _first(c, "board_plane", "board", "background", "background_plane", default={})
-    pt = np.array(_first(b, "point", "p", "origin", default=[np.nan] * 3), float)
-    nm = np.array(_first(b, "normal", "n", default=[np.nan] * 3), float)
+    pt = np.array(_first(b, "point_world_m", "point", "p", "origin", default=[np.nan] * 3), float)
+    nm = np.array(_first(b, "normal_world", "normal", "n", default=[np.nan] * 3), float)
     nm = nm / np.linalg.norm(nm) if np.all(np.isfinite(nm)) else nm
     intr = _first(c, "intrinsics", default=c)
-    w = int(_first(intr, "width", "w", default=_first(c, "width", default=0)) or 0)
-    h = int(_first(intr, "height", "h", default=_first(c, "height", default=0)) or 0)
+    size = _first(c, "image_size", default=None)
+    w = int(size[0]) if size else int(_first(intr, "width", "w", default=_first(c, "width", default=0)) or 0)
+    h = int(size[1]) if size else int(_first(intr, "height", "h", default=_first(c, "height", default=0)) or 0)
     dist = np.array(_first(intr, "dist", "distortion", default=[]) or [], float)
     return Camera(name, K, R, t, w, h, dist, pt, nm, _first(c, "fps"), c)
 
@@ -199,6 +200,9 @@ class CameraFlow:
         self.scale_xy = (float(sx[0]), float(sx[-1]))
         npx = a.get("noise_px")
         self.noise_px = np.asarray(npx, np.float64) if npx is not None else None
+        us = a.get("usable")
+        # frames in damaged spans (camera R) or not decoded: weight 0, never interpolated across
+        self.usable = np.asarray(us, bool).copy() if us is not None else np.ones(len(np.asarray(a["t"])), bool)
         self.T, self.H, self.W = self.dx.shape
         assert len(self.t) == self.T, f"{path}: {len(self.t)} times for {self.T} frames"
         assert np.all(np.diff(self.t) > 0), f"{path}: frame times not increasing"
@@ -213,18 +217,25 @@ class CameraFlow:
         return (np.arange(self.W) + 0.5) * sx - 0.5, (np.arange(self.H) + 0.5) * sy - 0.5
 
     def frame(self, i):
+        """dx, dy, confidence, valid of frame i; an unusable frame comes back with valid all False and weight 0."""
+        if not self.usable[i]:
+            z = np.zeros((self.H, self.W), np.float32)
+            return z, z.copy(), z.copy(), np.zeros((self.H, self.W), bool)
         conf = np.asarray(self.confidence[i], np.float32) if self.confidence is not None else np.ones((self.H, self.W), np.float32)
         val = np.asarray(self.valid[i], bool) if self.valid is not None else np.isfinite(np.asarray(self.dx[i]))
         return np.asarray(self.dx[i], np.float32), np.asarray(self.dy[i], np.float32), conf, val
 
     def at(self, t, max_gap=None):
-        """Flow at reference-clock time t, linear in time between the two nearest frames. None outside the window."""
+        """Flow at reference-clock time t, linear in time between the two nearest frames. None outside the window,
+        and None if either neighbouring frame is unusable (a damaged frame is never bridged by interpolation)."""
         if t < self.t[0] - 1e-9 or t > self.t[-1] + 1e-9:
             return None
         i1 = int(np.searchsorted(self.t, t))
         if i1 < self.T and abs(self.t[i1] - t) < 1e-7:
-            return FlowFrame(*self.frame(i1), t=t, frames=(i1, i1, 0.0))
+            return FlowFrame(*self.frame(i1), t=t, frames=(i1, i1, 0.0)) if self.usable[i1] else None
         i0, i1 = max(i1 - 1, 0), min(i1, self.T - 1)
+        if not (self.usable[i0] and self.usable[i1]):
+            return None
         if max_gap is not None and self.t[i1] - self.t[i0] > max_gap:
             return None
         a = (t - self.t[i0]) / (self.t[i1] - self.t[i0]) if i1 != i0 else 0.0
@@ -311,6 +322,10 @@ class Package:
 
     def windows(self):
         """Hero windows: {name: dict(start, end, ...)} on the reference clock."""
+        if self.exists("handoff", "handoff.json"):
+            ws = _first(self.json("handoff", "handoff.json"), "windows", default=None)
+            if ws:
+                return {w["name"]: w for w in ws}
         tk = self.takes()
         ws = _first(tk, "windows", "hero_windows", default=[])
         if isinstance(ws, dict):
@@ -346,7 +361,7 @@ class Package:
     def check_raw(self, raw_dir, workers=6, log=print):
         rc = self.json("raw_clips.json")
         clips = _first(rc, "clips", "files", default=rc)
-        items = clips.items() if isinstance(clips, dict) else [(_first(e, "name", "file", "path"), e) for e in clips]
+        items = clips.items() if isinstance(clips, dict) else [(_first(e, "filename", "name", "file", "path"), e) for e in clips]
 
         def one(it):
             name, e = it
@@ -385,4 +400,4 @@ class Package:
             for k, c in fl.cams.items():
                 log(f"  flow {w}/{k}: {c.T} x {c.H} x {c.W} {c.dx.dtype}, {c.fps:.3f} fps, t {c.t[0]:.3f}-{c.t[-1]:.3f} s, "
                     f"scale_to_native {c.scale_xy}, noise_px {None if c.noise_px is None else np.round(np.ravel(c.noise_px)[:2], 4)}, "
-                    f"keys {sorted(c.arrays)}")
+                    f"usable {int(c.usable.sum())}/{c.T}, keys {sorted(c.arrays)}")

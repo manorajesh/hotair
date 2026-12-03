@@ -38,7 +38,8 @@ def refractivity(T_K=293.15, p_kPa=98.0):
 
 DEFAULTS = dict(
     ambient_C=20.0, pressure_kPa=98.0,            # Pittsburgh (~300 m): ~98 kPa
-    flow_sign=1,                                  # +1: flow is frame -> reference (I_frame(p) = I_ref(p + flow)); -1 otherwise
+    flow_sign=-1,                                 # the package's flow is reference -> frame (I_ref(p) = I_frame(p + flow)),
+                                                  # the opposite of the model's D (I_frame(p) = I_ref(p + D)): -1
     box_center_m=None, box_size_m=[0.40, 0.40, 0.40], taper_m=0.02,
     bin_mm=1.0, max_bin_px=32,
     vox_mm=[16, 8, 4, 2], channels=8, hidden=64, time_fraction=[0.25, 0.5, 1, 1], time_fps=None,
@@ -102,7 +103,10 @@ def prepare(pkg, window, cfg, out_path, device="cuda", log=print, t_range=None):
     pre = {}
     for k in names:
         c, f = cams[k], fl[k]
-        sel = np.where((f.t >= t0 - 1e-6) & (f.t <= t1 + 1e-6))[0]
+        inwin = (f.t >= t0 - 1e-6) & (f.t <= t1 + 1e-6)
+        sel = np.where(inwin & f.usable)[0]               # unusable frames (camera R's damaged spans): weight 0, dropped
+        if (inwin & ~f.usable).any():
+            log(f"  {k}: {int((inwin & ~f.usable).sum())} unusable frames dropped (weight 0)")
         gu, gv = f.native_grid()
         # bin size: ~bin_mm at the air (distance from the camera to the box centre, or to the axes crossing)
         za = np.linalg.norm((cen if cen is not None else optical_axes_crossing(cams)) - c.center)
@@ -339,13 +343,35 @@ class Rig:
         s1 = torch.minimum(torch.maximum(t1, t2).amin(-1), sB)
         return dict(C=C, d=d, u1=u1, u2=u2, a1=a1, a2=a2, sB=sB, s0=s0, s1=torch.maximum(s1, s0))
 
-    def deflection(s, model, ci, u, v, tn, ns, h, jitter=True, chunk=None):
-        """Predicted BOS displacement (N, 2) in native pixels for rays (ci, u, v) at normalised times tn (N,)."""
+    def clip_to(s, g, occ, n_coarse=160):
+        """Shrink each ray's [s0, s1] to the part that crosses occupied space. occ: (1,1,Z,Y,X) tensor over the box,
+        > 0 where the field may be non-zero (e.g. the dilated max over time of an exported volume)."""
+        torch = s.torch
+        L = (g["s1"] - g["s0"])[:, None]
+        k = (torch.arange(n_coarse, device=s.dev) + 0.5) / n_coarse
+        x = g["C"][:, None] + (g["s0"][:, None] + k * L)[..., None] * g["d"][:, None]
+        xn = (x - s.lo) / (s.hi - s.lo) * 2 - 1
+        o = torch.nn.functional.grid_sample(occ, xn.view(1, -1, 1, 1, 3), align_corners=True).view(len(L), n_coarse) > 0
+        any_ = o.any(1)
+        first = torch.argmax(o.int(), 1)
+        last = n_coarse - 1 - torch.argmax(o.flip(1).int(), 1)
+        a = g["s0"] + ((first - 1).clamp(min=0).float() / n_coarse) * L[:, 0]
+        b = g["s0"] + ((last + 2).clamp(max=n_coarse).float() / n_coarse) * L[:, 0]
+        g = dict(g)
+        g["s0"] = torch.where(any_, a, g["s0"])
+        g["s1"] = torch.where(any_, b, g["s0"])
+        return g
+
+    def deflection(s, model, ci, u, v, tn, ns, h, jitter=True, chunk=None, occ=None):
+        """Predicted BOS displacement (N, 2) in native pixels for rays (ci, u, v) at normalised times tn (N,).
+        occ: optional occupancy grid; samples are then spent only where the field can be non-zero."""
         torch = s.torch
         if chunk and len(u) > chunk:
             return torch.cat([s.deflection(model, ci[i:i + chunk], u[i:i + chunk], v[i:i + chunk], tn[i:i + chunk], ns, h,
-                                           jitter) for i in range(0, len(u), chunk)])
+                                           jitter, occ=occ) for i in range(0, len(u), chunk)])
         g = s.geometry(ci, u, v)
+        if occ is not None:
+            g = s.clip_to(g, occ)
         n = len(u)
         k = torch.arange(ns, device=s.dev, dtype=torch.float32)
         xi = torch.rand(n, ns, device=s.dev) if jitter else torch.full((n, ns), 0.5, device=s.dev)
@@ -425,7 +451,7 @@ def sample_rays(c, n, frac_sig, gen=None):
     return idx, iw
 
 
-def predict_frame(model, rig, c, ti, ns=None, h=None, chunk=16384, s=None):
+def predict_frame(model, rig, c, ti, ns=None, h=None, chunk=16384, occ=None):
     """Predicted displacement over camera c's whole binned crop at frame index ti: (H, W, 2)."""
     import torch
     dev = c["D"].device
@@ -434,7 +460,7 @@ def predict_frame(model, rig, c, ti, ns=None, h=None, chunk=16384, s=None):
     ci = torch.full_like(u, c["ci"], dtype=torch.long)
     tn = c["tn"][ti].expand_as(u)
     with torch.no_grad():
-        D = rig.deflection(model, ci, u, v, tn, ns, h, jitter=False, chunk=chunk)
+        D = rig.deflection(model, ci, u, v, tn, ns, h, jitter=False, chunk=chunk, occ=occ)
     return D.view(c["H"], c["W"], 2)
 
 
