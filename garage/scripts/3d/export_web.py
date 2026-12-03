@@ -4,16 +4,18 @@ Out: public/hotair/breath/vol/<window>/NNN.gz, uint8 (nz, ny, nx), x fastest: 0 
 import gzip, importlib.util, io, json, os, sys
 import numpy as np, torch
 W = sys.argv[1]; VOX = float(sys.argv[2]) if len(sys.argv) > 2 else 8.0
-D = f"/Users/mano/code/hotair/local/garage/3d/{W}"
-OUT = os.path.expanduser(f"~/code/mano.raje.sh/public/hotair/breath/vol/{W}")
+# RUN_DIR: the window's v3 results (bos_field.pt, hull.pt or hull.pt.gz, dT_volume.json); SITE: the website repo
+D = os.environ.get("RUN_DIR", f"/Users/mano/code/hotair/local/garage/3d/{W}").replace("{W}", W)
+OUT = os.path.join(os.path.expanduser(os.environ.get("SITE", "~/code/mano.raje.sh")), f"public/hotair/breath/vol/{W}")
 os.makedirs(OUT, exist_ok=True)
 # hotair_lib/bos_field.py of the desktop-bos3d branch (e.g. `git show origin/desktop-bos3d:hotair_lib/bos_field.py > /tmp/bos_field.py`)
 spec_ = importlib.util.spec_from_file_location("bos_field", os.environ.get("BOS_FIELD", "/tmp/bos_field.py"))
 bf = importlib.util.module_from_spec(spec_); spec_.loader.exec_module(bf)
-dev = "mps" if torch.backends.mps.is_available() else "cpu"
+dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
 ck = torch.load(f"{D}/bos_field.pt", map_location="cpu", weights_only=False)
 base = bf.build_model(ck["spec"]); base.load_state_dict(ck["state"])
-hull = torch.load(io.BytesIO(gzip.open(f"{D}/hull.pt.gz").read()), map_location="cpu", weights_only=False)["hull"].float()
+hp = f"{D}/hull.pt" if os.path.exists(f"{D}/hull.pt") else f"{D}/hull.pt.gz"
+hull = torch.load(io.BytesIO(gzip.open(hp).read() if hp.endswith(".gz") else open(hp, "rb").read()), map_location="cpu", weights_only=False)["hull"].float()
 model = bf.HullField(base, hull).to(dev).eval()
 vj = json.load(open(f"{D}/dT_volume.json"))
 ax = vj["axes_m"]; lo = np.array([a[0] for a in ax]); hi = np.array([a[-1] for a in ax])
@@ -27,8 +29,9 @@ Z, Y, X = torch.meshgrid(g[2], g[1], g[0], indexing="ij")
 G = torch.stack([X, Y, Z], -1).view(-1, 3)
 sel = times[::4]
 SIL = None
-if os.path.exists(f"{D}/sil.npy"):
-    SIL = np.unpackbits(np.load(f"{D}/sil.npy"), axis=1)[:, :n[0] * n[1] * n[2]].astype(bool)
+SILF = os.environ.get("SIL_DIR", D) + "/sil.npy"
+if os.path.exists(SILF):
+    SIL = np.unpackbits(np.load(SILF), axis=1)[:, :n[0] * n[1] * n[2]].astype(bool)
 KS = 0.04
 peaks = []
 with torch.no_grad():

@@ -3,9 +3,9 @@ their board and every camera that does sees the person there (dark against the e
 import json, os, subprocess, sys
 import numpy as np, cv2
 W = sys.argv[1]
-PKG = "/Users/mano/code/hotair/local/garage/build/hotair_capture_2026-12-02"
-RAW = os.path.expanduser("~/Downloads/clips-hot-air-v2")
-VOL = os.path.expanduser(f"~/code/mano.raje.sh/public/hotair/breath/vol/{W}")
+PKG = os.environ.get("PKG", "/Users/mano/code/hotair/local/garage/build/hotair_capture_2026-12-02")
+RAW = os.path.expanduser(os.environ.get("RAW", "~/Downloads/clips-hot-air-v2"))
+VOL = os.path.join(os.path.expanduser(os.environ.get("SITE", "~/code/mano.raje.sh")), f"public/hotair/breath/vol/{W}")
 J = lambda p: json.load(open(os.path.join(PKG, p)))
 cams, offs, clips = J("calib/cameras.json")["cameras"], J("sync/offsets.json")["takes"], J("raw_clips.json")["clips"]
 m = json.load(open(f"{VOL}/vol.json"))
@@ -61,5 +61,7 @@ for k, c in cams.items():
         person_all[i] &= ~on_board | isp              # carve where this camera sees the empty board
     print(k, "board px", board.sum(), "frames", len(fr), flush=True)
 sil = person_all & (seen_n >= 2)[None]
-np.save(f"/Users/mano/code/hotair/local/garage/3d/{W}/sil.npy", np.packbits(sil, axis=1))
+OUTD = os.environ.get("SIL_DIR", f"/Users/mano/code/hotair/local/garage/3d/{W}").replace("{W}", W)
+os.makedirs(OUTD, exist_ok=True)
+np.save(f"{OUTD}/sil.npy", np.packbits(sil, axis=1))
 print(W, "person voxels per frame (median)", int(np.median(sil.sum(1))), "of", len(P))
