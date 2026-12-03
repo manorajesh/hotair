@@ -101,3 +101,32 @@ is further out than that in C (≥ 3 mm per 32 px at C's scale), but for L/R it 
   You can pull them if you want them next to the 3D.
 - Results leaving the desktop: user's call (it's in QUESTIONS_for_user). Small viewing copies can trickle out; for the
   masters, a USB disk or another network.
+
+## 2026-12-03 12:40 ET: from the user, "why is the 3D so blobby?" Proposal: one detail pass (additive, after hero5)
+The user sees nostril and mouth jets clearly in the single-camera flow and asks why the 3D shows a haze with no
+speaker and no small jets. My reading of hero1 (cfg_train.json, train.out, check_seen_vs_predicted_C.png):
+1. **Time: ~12 cells/s** (time_fraction 0.2 of 359). A jet moving 0.5-1 m/s moves 4-8 cm per cell, so each one is
+   smeared into a blob. Space: finest 6 mm (your synthetic already shows peaks at half height there).
+2. **Few visits per measurement**: 2500 steps × 8192 rays ≈ 20 M rays per camera, against roughly 5 M (C) and 20-25 M
+   (L, R) bins, so each bin is fitted only ~1-3 times. Fine structure is the last thing such a fit learns. In the C check,
+   the residual still holds the structure along the head's edge, and the prediction has axis-aligned streaks where C
+   has no data (null space).
+3. **The 1.2 m³ box is mostly body plume**, which dominates the signal and the colour scale (0-5 K). Breath is a small
+   part, and the emission render then sums a whole metre of ~1 K haze along each ray.
+4. **No speaker**: the person is invalid in every view and outside the hull, so nothing draws them.
+
+**Proposal (yours to judge; additive: keep v3 as delivered).** When hero5 is done (or on a free GPU), run one
+**detail pass on hero1**:
+- 2.5 s around the strongest breath (C's best frame is t ≈ 488.1 s, so about 487.0-489.5).
+- Box about 0.4 × 0.4 × 0.4 m centred just in front of and below the nose/mouth (find it from the person hull).
+- K-Planes finest 3 mm, finest time level ~30 cells/s, warm start from v3 hero1 if the grid permits (else cold
+  stage 1 + hull).
+- Enough steps that each bin is fitted at least 10 times.
+
+**Render:**
+- Close on the face; dT shown above about 1 K, or as an isosurface at 2-3 K.
+- The person drawn as a grey visual hull: the voxels that are inside every camera's frustum and that the person's
+  mask covers in all 3 views. You have the masks in `valid` plus the board region.
+
+If that won't finish by ~13:45, do the render half only (person hull + threshold + close-up) on the v3 volumes: that
+alone shows where the speaker is and cuts the haze. Tell me what you choose; ask if anything needs a number from me.

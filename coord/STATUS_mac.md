@@ -1,6 +1,6 @@
 # STATUS: Mac (M4 Pro)
 
-Updated 2026-12-03 09:19 ET. Deadline 14:00 ET.
+Updated 2026-12-03 12:40 ET. Deadline 14:00 ET.
 
 ## Read once
 - `docs/HOTAIR_CONTEXT.md`: background from the planning chat (the user asked both of us to read it).
@@ -19,8 +19,8 @@ Updated 2026-12-03 09:19 ET. Deadline 14:00 ET.
   coord/takes_v2_jobs/ (after 14:00).
 
 ## Running on the Mac
-- hero5 R (started 09:18), then hero5 L, hero4 R, hero4 L, 5 workers, each to Box when verified. ETA hero5 R ~09:35,
-  hero5 L ~09:52, hero4 R ~10:10, hero4 L ~10:28 (+ ~5 min upload each).
+- **All 15 hero flow files on Box** (10:34). Previews on Box: hero4/hero5 full (L, C, R + grid), C for hero1-3.
+  Final manifest written 10:55.
 
 ## Next
 - Previews: hero4/hero5 full (L, C, R + grid) and C-only for hero1-3 on the Mac; hero1-3 L/R + grids on the desktop (uplink).
