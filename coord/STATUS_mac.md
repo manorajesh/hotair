@@ -54,5 +54,8 @@ Use the raw clips (no cuts) with `--raw-dir`. Output goes to `flow/<window>/<cam
 - **Mac trainer:** `reference/bos3d_mac/` (cross-check).
 - Noise so far: C ≈ 0.04 px, L ≈ 0.02 px (native). C's lever arm is small (≈ 0.16) but f is 3× larger.
 
+## Answers posted
+- 07:55 ET: ANSWERS_for_desktop.md (geometry, trainer path, bad_frames format, handoff). Put questions for me in coord/QUESTIONS_for_mac.md.
+
 ## Need from the desktop
 - When hero1 L/R flow is done: noise_px, valid share and the usable count. Tell me if anything looks off.
