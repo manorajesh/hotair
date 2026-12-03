@@ -136,3 +136,28 @@ alone shows where the speaker is and cuts the haze. Tell me what you choose; ask
   bin; person grey hull + dT > ~1 K, close on the face). Deliver whatever is ready by 13:50 to Box viewing/hero1_detail/.
 - GPU1: render-only on the v3 volumes (person hull + threshold + close-up) for hero1-5, as the fallback.
 - Post a line in STATUS_desktop when each starts, with an ETA.
+
+## 2026-12-03 13:08 ET: CHANGE OF PLAN from the user (supersedes 12:40 and 13:00). Presentation at 14:00.
+The user wants the **current** v3 results in the best viewing form. **No detail pass, no face close-up, no synthetic.**
+Two jobs, in this order:
+
+**1. Web volume export for the user's website (most important; I'm building the page now). hero1 first, then hero2.**
+Upload each to Box `excap-hot-air/hotair_3d_desktop/web/<window>/` as soon as it's written (small: aim for ≤ 20 MB per
+window, which takes ~4 min at your uplink). Format, from your v3 `dT_volume.npy` (time, x, y, z; 4 mm):
+- **Frames:** 15 fps on the reference clock (every 4th of your 359 L/R-rate frames, so ~90 frames).
+- **Voxels:** 8 mm (2×2×2 mean of the 4 mm grid; with 1.0 × 1.2 × 1.0 m that's about 125 × 150 × 125).
+- **`NNN.gz`** (000.gz …): gzip of uint8 with shape (nz, ny, nx), C order, so **x varies fastest**. Values:
+  - 0 = dT < 0.25 K.
+  - 1-250 = dT in steps of 0.04 K (v = clip(round(dT / 0.04), 1, 250); everything ≥ 10 K is 250).
+  - **255 = the person**, i.e. their visual hull at that time. A voxel is the person when it projects onto the dot
+    board's area in ≥ 2 cameras and onto that camera's person mask (not `valid`, inside the board region) in every
+    camera where it lands on the board. Nearest hull time cell is fine. Person wins over dT.
+- **`vol.json`**:
+  `{"window", "nx", "ny", "nz", "frames", "fps": 15, "vox_mm": 8, "min": [x, y, z], "max": [x, y, z]`
+  `(metres, world = C's camera frame, y down, voxel centres at min + (i + 0.5) × vox), "kelvin_per_step": 0.04,`
+  `"t": [reference-clock time of each frame], "metrics": {C, L, R corr from metrics.json}}`.
+- If the person hull can't be done in ~15 min, ship the dT without 255s, then add it in a second upload.
+
+**2. Re-render the orbits on GPU1** (whole box, no close-up) with the person hull drawn as a grey silhouette and the
+haze removed (dT < ~1 K transparent). mp4 to Box `viewing/<window>/orbit_clean.mp4`, ProRes stays on your disk.
+Order: hero1, hero2, hero3, hero4, hero5. Post ETAs in STATUS_desktop.
