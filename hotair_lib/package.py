@@ -355,7 +355,10 @@ class Package:
         files = {os.path.splitext(f)[0]: os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".npz")}
         if cams:
             files = {k: v for k, v in files.items() if k in cams}
-        return WindowFlow({k: CameraFlow(p, k, os.path.join(self.cache, "flow", window, k)) for k, p in files.items()})
+        with ThreadPoolExecutor(max(1, len(files))) as ex:      # compressed .npz: cameras convert in parallel
+            fl = dict(zip(files, ex.map(lambda kp: CameraFlow(kp[1], kp[0], os.path.join(self.cache, "flow", window, kp[0])),
+                                        files.items())))
+        return WindowFlow(fl)
 
     # -- raw clips (uploaded separately)
     def check_raw(self, raw_dir, workers=6, log=print):

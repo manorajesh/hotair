@@ -272,7 +272,8 @@ def make_package(root, duration=2.0, stride=4, snr=None, noise_px=None, cams=Non
             n_ = Fn.conv2d(Fn.conv2d(wn, k1.view(1, 1, -1, 1)), k1.view(1, 1, 1, -1))[:, 0].permute(1, 2, 0)
             out = (torch.rand(H, W, device=device, generator=gen) < 5e-4)
             n_ = n_ * sigma + out[..., None] * torch.randn(H, W, 2, device=device, generator=gen) * 20 * sigma
-            noisy[i] = (clean[i] + n_ + torch.tensor(shake[i], device=device, dtype=torch.float32)).half().cpu()
+            # stored like the real package: reference -> frame, i.e. minus the model's D (frame -> reference)
+            noisy[i] = (-clean[i] + n_ + torch.tensor(shake[i], device=device, dtype=torch.float32)).half().cpu()
             conf[i] = (0.7 + 0.3 * torch.rand(H, W, device=device, generator=gen)).half().cpu()
             valid[i] = (~head.view(H, W)).cpu()
         np.savez(os.path.join(root, "flow", "w1", f"{k}.npz"), dx=noisy[..., 0].numpy(), dy=noisy[..., 1].numpy(),
@@ -287,6 +288,7 @@ def make_package(root, duration=2.0, stride=4, snr=None, noise_px=None, cams=Non
         method="synthetic", error=0.0) for k, c in cams.items()}}, open(os.path.join(root, "calib", "cameras.json"), "w"), indent=1)
     json.dump({"reference_camera": "C", "offsets": {k: 0.0 for k in cams}}, open(os.path.join(root, "sync", "offsets.json"), "w"))
     json.dump({"windows": [{"name": "w1", "start": t_start, "end": t_start + duration}]}, open(os.path.join(root, "sync", "takes.json"), "w"))
+    meta["flow_convention"] = "reference -> frame (as the real package); prepare with flow_sign -1 (default)"
     meta["plume"] = dict(mouth=PLUME["mouth"].tolist(), R=PLUME["R"].tolist(), t_start=t_start)
     json.dump(meta, open(os.path.join(root, "synthetic.json"), "w"), indent=1)
     files = [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if not f.startswith(".")]
