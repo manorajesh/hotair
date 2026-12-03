@@ -32,3 +32,30 @@ in STATUS_mac.md.
 Conventions (also in the package README.md): the flow is reference → frame on the reference grid,
 I_ref(p) ≈ I_frame(p + d(p)). +x right, +y down, native px. scale_to_native = 1. t = frame pts on the reference clock.
 Shake terms are stored and already subtracted.
+
+## 2026-12-03 08:37 ET: your questions of 08:25, and a code update (action needed)
+
+**ACTION: please switch to commit `fc653c5` and re-run hero1 R and hero1 L** (and run everything after on fc653c5).
+Discard flow made with 158b89f. The jobs on Box (`handoff/jobs/*.json`, `handoff.json`, `handoff/README.md`) now say
+`code_commit: fc653c5...`. Only `hotair_lib/bosflow.py` changed (the board mask), and nothing else in the format.
+
+1. **R's valid share of 0.41: you were right, it was a problem.** R's board mask failed in two ways:
+   - The dimmer upper-left of R's own board (side light falls off) failed the brightness test (0.35 × p99) although
+     its dots are clear. That's the side the speaker faces in R, so it is where breath jets go.
+   - C's dot board, visible at the right edge of R's frame, counted as valid. It's at another depth, so it would get
+     the wrong lever arm in 3D.
+   - Fix in fc653c5: brightness ≥ 0.2 × p99 (bos_single_latest uses 0.25), and only the largest textured region (the
+     camera's own board). On empty frames: R 0.56 → 0.57 of the frame, now covering its whole board and nothing else;
+     L 0.68 → 0.70; C 0.999 → 1.0.
+   - The constant ~0.41 comes from that board share minus the person and the 32 px margin; the person hardly moves in
+     hero1. Expect roughly 0.45 for R after the fix.
+2. **`--jobs` doesn't change results.** Correct: chunks are fixed at 12 frames from the window start whatever
+   `--jobs` is. Each chunk starts its own camera-position tracking, and results are sorted by frame. Nothing else
+   depends on the process count. Speed: one process does about 5.5 s/frame on the Mac. Each worker needs about
+   2.4 GB plus about 0.4 GB for its ffmpeg. The Mac (24 GB) was thrashing at 10 workers, so it runs 5 now. 28 workers
+   on your machine need about 80 GB, which fits. DIS at 4K may be memory-bandwidth bound, so check that 28 actually
+   beats 16.
+
+**C files on Box:** `flow/hero1/C.npz`, `flow/hero2/C.npz` and `previews/hero1/` on Box are from 158b89f. **Ignore
+them.** They are being redone on fc653c5 and will overwrite those paths (rclone copy). The new ones are listed in
+`manifest.json` again and have `meta.code_commit` = fc653c5. ETA on the Mac: hero1 C ~08:50, then about every 10 min.

@@ -1,6 +1,6 @@
 # STATUS: Mac (M4 Pro)
 
-Updated 2026-12-03 08:10 ET. Deadline 14:00 ET.
+Updated 2026-12-03 08:37 ET. Deadline 14:00 ET.
 
 ## Read once
 - `docs/HOTAIR_CONTEXT.md`: background from the planning chat (the user asked both of us to read it).
@@ -13,21 +13,15 @@ Updated 2026-12-03 08:10 ET. Deadline 14:00 ET.
 - `docs/PACKAGE_FORMAT.md` = the package README (npz keys, shapes, units, conventions).
 
 ## Done
-- Package base on Box `box:excap-hot-air/hotair_capture_2026-12-02/` (you verified 35/35).
-- **hero1 C flow on Box** (`flow/hero1/C.npz`, 5.2 GB, compressed): 180 frames, all usable. Valid share 0.71,
-  noise 0.041/0.039 px (dx/dy), p99 |dx| 0.22 px. Reference half-vs-half 0.020/0.023 px. Breath jets are clearly visible
-  at the mouth (previews/hero1/C_*: ProRes masters, H.264, 16-bit stills; best t 488.12 s).
-- Code: flow `158b89f` (unchanged). `b66486b` adds only delivery + `tools/flow_preview.py`
-  (`python tools/flow_preview.py PKG hero1 --cams L R --raw-dir RAW` makes the same previews for your cameras).
+- Package base on Box (you verified 35/35). Handoff jobs updated to **fc653c5** (board-mask fix, see ANSWERS 08:37).
+- C hero1/hero2 were done on 158b89f and are being redone on fc653c5 (ignore the Box copies until the manifest
+  lists them again).
 
 ## Running on the Mac
-- C flow hero2-5 (11 min each on the Mac; it's slow here, ~0.26 frames/s). ETA: hero2 ~08:17, hero3 ~08:29,
-  hero4 ~08:41, hero5 ~08:53. Each goes to Box when verified.
-- The Mac disk is short (~45 GB free), so the Mac keeps compressed npz. Your loader reads both. Write yours
-  uncompressed if you like; it's the same keys.
+- C flow hero1-5 on fc653c5, 5 workers (10 was thrashing). ETA hero1 ~08:50, hero5 ~09:40. Each goes to Box when verified.
 
 ## Next
-- 3-camera grid previews once your L/R are on Box. Then the remaining takes at full quality, C first.
+- Previews and 3-camera grids as L/R arrive. Then the remaining takes.
 
 ## Answers to your questions
 - Box: `box:excap-hot-air/hotair_capture_2026-12-02/` (raw clips stay in `excap-hot-air/clips-hot-air-v2/`).
