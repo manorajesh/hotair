@@ -157,7 +157,7 @@ def render_all(outdir, cfg=None, log=print, device="cuda:0"):
         f"heat integral mean {v32.sum((1, 2, 3)).mean() * (rc['export_vox_mm'] / 1000) ** 3 * 1e6:.1f} K.cm^3")
     # -- occupancy (where dT can be non-zero at any time, dilated ~1 cm): rays only sample there
     vm = torch.tensor(v32.max(0), device=device)
-    occ = (vm > max(0.005, 0.002 * float(vm.max()))).float()[None, None]
+    occ = (vm > max(0.02, 0.01 * float(vm.max()))).float()[None, None]
     r = max(1, int(round(10 / rc["export_vox_mm"])))
     occ = torch.nn.functional.max_pool3d(occ, 2 * r + 1, 1, r).permute(0, 1, 4, 3, 2).contiguous()   # (1,1,Z,Y,X)
     log(f"  occupied: {float(occ.mean()) * 100:.1f}% of the box (rays sample only there for the checks)")
@@ -171,7 +171,7 @@ def render_all(outdir, cfg=None, log=print, device="cuda:0"):
         log(f"  {c['name']}: predicted {len(idx)} frames of {c['W']}x{c['H']} bins in {time.time() - tc:.0f} s")
         nper = ck.get("nper", 0)
         if nper:
-            nu = ck["nuisance"][c["ci"]].numpy()[idx]
+            nu = ck["nuisance"][c["ci"]].cpu().numpy()[idx]
             un = (c["u"].cpu().numpy() - c["u"].cpu().numpy().mean()) / (c["u"].cpu().numpy().std() + 1e-6)
             vn = (c["v"].cpu().numpy() - c["v"].cpu().numpy().mean()) / (c["v"].cpu().numpy().std() + 1e-6)
             nu_img = nu[:, None, None, 0:2] + (nu[:, None, None, 2:4] * un[None, None, :, None] + nu[:, None, None, 4:6] * vn[None, :, None, None] if nper == 6 else 0)

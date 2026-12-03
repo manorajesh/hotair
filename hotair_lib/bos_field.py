@@ -236,7 +236,8 @@ def build_model(spec):
                     s.time_plane.append(b == 3)
             H = spec["hidden"]
             s.mlp = nn.Sequential(nn.Linear(C * s.nscale, H), nn.ReLU(), nn.Linear(H, H), nn.ReLU(), nn.Linear(H, 1))
-            nn.init.constant_(s.mlp[-1].bias, -3.0 if spec["warm_only"] else 0.0)
+            s.beta = float(spec.get("softplus_beta", 10.0))   # sharp softplus: ~0.001 K floor instead of ~0.05 K
+            nn.init.constant_(s.mlp[-1].bias, -0.3 if spec["warm_only"] else 0.0)
             if not spec["warm_only"]:
                 nn.init.normal_(s.mlp[-1].weight, std=1e-3)
             s.register_buffer("halfsize", torch.tensor(spec["size"], dtype=torch.float32) / 2)
@@ -255,7 +256,7 @@ def build_model(spec):
                     i += 1
                 feats.append(f)
             raw = s.mlp(torch.cat(feats, -1)).squeeze(-1)
-            dT = Fn.softplus(raw) if s.warm_only else raw
+            dT = Fn.softplus(raw, beta=s.beta) if s.warm_only else raw
             dist = (1 - xn.abs()) * s.halfsize                       # metres to the nearest face, per axis
             w = (dist / s.taper).clamp(0, 1)
             w = w * w * (3 - 2 * w)
@@ -283,7 +284,8 @@ def model_spec(prep, s):
     fps = s["time_fps"] or max(1.0 / float(np.median(np.diff(c["t"]))) for c in prep["cams"].values())
     nT = max(4, int(round((prep["t1"] - prep["t0"]) * fps)) + 1)
     return dict(size=[float(x) for x in size], nT=nT, C=s["channels"], hidden=s["hidden"], vox_mm=list(s["vox_mm"]),
-                t_frac=list(s["time_fraction"]), warm_only=bool(s["warm_only"]), taper_m=float(s["taper_m"]))
+                t_frac=list(s["time_fraction"]), warm_only=bool(s["warm_only"]), taper_m=float(s["taper_m"]),
+                softplus_beta=float(s.get("softplus_beta", 10.0)))
 
 
 class Rig:
