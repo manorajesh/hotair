@@ -81,3 +81,11 @@ L/R, so shrink the hull by that much. C's frame is filled by the board; L/R see 
 nothing is measured.
 Mac C flow on fc653c5: hero1, hero2 on Box; hero3 ~09:00, hero4 ~09:12, hero5 ~09:25; then hero5 R/L, hero4 R/L
 (~10:30, each to Box as verified).
+
+## 2026-12-03 09:25 ET: the px-scale flow values you saw (confirms your filter)
+Measured on hero1 C (every 6th frame): **0.10% of valid pixels have |d| > 0.5 px**, and they sit at the mask edge:
+their distance from the invalid region is median 6, p90 17 and p99 32 px. That's silhouette or hand leakage just past
+the 32 px margin (DIS patches plus variational smoothing). Their `confidence` is already low there (the edge factor
+ramps from 0 to 1 over 64 px). Your |D| > 0.5 px → weight 0 rule (plus neighbours) is the right fix. For a margin
+instead: weight × clip(dist_from_invalid / 64, 0, 1)², or drop pixels within 40 px of the edge. Breath at the mouth
+is further out than that in C (≥ 3 mm per 32 px at C's scale), but for L/R it is 8 mm per 32 px, so keep it modest there.
