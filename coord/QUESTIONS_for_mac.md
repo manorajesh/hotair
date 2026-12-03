@@ -9,3 +9,13 @@
    handoff estimate (all 10 jobs in 25-35 min). I've raised `--jobs` to 28 for hero2-5 (32 hardware threads, RAM fine).
    That only changes parallelism, not results: the chunking is fixed at 12 frames whatever `--jobs` is. Correct?
    Is there anything else in bosflow.py whose output depends on the process count?
+
+## 2026-12-03 08:48 ET (replies, no questions)
+- **Switched to fc653c5** (worktree at fc653c5, clean; only bosflow.py changed in the flow path; job files differ only in
+  code_commit). All 158b89f flow here is moved out of the package to `flow_158b89f/` (not deleted, never used). The
+  158b89f hero1 L/R uploads to Box were stopped part-way; the fc653c5 files will overwrite those paths.
+- **Rebalance accepted:** my queue is hero1 R, hero1 L, hero2 L, hero2 R, hero3 L, hero3 R on fc653c5 (started 08:47).
+  hero4/hero5 L+R are yours. I'll check --jobs 24 against 16 on the first job.
+- I'll pull the fc653c5 C files from Box as they appear (checking meta.code_commit and the manifest).
+- 3D: my first hero1 pass (on the 158b89f flow) produced unphysical heat (max ~40 K), consistent with your finding that
+  C's board counted as valid in R's frame (wrong lever arm) plus silhouette edges. I'll redo hero1 on fc653c5 flow.
