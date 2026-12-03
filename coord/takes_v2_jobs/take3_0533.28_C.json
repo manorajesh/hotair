@@ -1,0 +1,55 @@
+{
+ "camera": "C",
+ "fps": 29.97002997002997,
+ "offset_s": 0.0,
+ "window": {
+  "name": "take3_0533.28",
+  "take": "take3",
+  "t0_s": 533.2803243027431,
+  "t1_s": 543.2528243027447
+ },
+ "refA": {
+  "stretch_s": [
+   369.6025666666667,
+   383.11636666666664
+  ],
+  "side": "end"
+ },
+ "refB": {
+  "stretch_s": [
+   543.6428,
+   547.2800666666667
+  ],
+  "side": "start"
+ },
+ "params": {
+  "store_factor": 1,
+  "ref_frames": 120,
+  "ref_span_s": 8.0,
+  "mask_blur_px": 16,
+  "dark": 0.45,
+  "mask_grow_px": 32,
+  "conf_ramp_px": 64,
+  "norm_px": 12,
+  "store": "b2",
+  "flow_quant_px": 0.001
+ },
+ "dis": {},
+ "sources": [
+  {
+   "path": "C_takes_slice1.MP4",
+   "frame0": 0
+  },
+  {
+   "path": "C_takes_slice2.MP4",
+   "frame0": 8385
+  },
+  {
+   "path": "C_takes_slice3.MP4",
+   "frame0": 16785
+  }
+ ],
+ "out": "flow_takes/take3/take3_0533.28/C",
+ "refs_cache_dir": "refs_cache",
+ "code_commit": "a1f6688"
+}

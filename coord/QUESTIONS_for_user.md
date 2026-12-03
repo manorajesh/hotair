@@ -16,7 +16,7 @@
    per R6 II, 15,500 for C) would be about 2 TB. I'd keep the remaining takes on local disks rather than Box unless
    you say otherwise.
 
-## From the Mac (2026-12-03 08:42 ET): remaining takes (after the 2 pm deliverable)
+## From the Mac (2026-12-03 08:42 ET): remaining takes (after the 2 pm deliverable): ANSWERED 08:50, option b (int16 0.001 px), keep on the desktop
 Format v2 is ready (branch `bos-flow-v2`, 50703e3): dx/dy bit-identical float16, packed valid, 8-bit confidence,
 blosc2 zstd. **About 20 MB per frame.** The remaining takes are 76,500 frames (L/R about 30,600 each, C 15,300), so
 **about 1.5 TB, which does not fit in the desktop's ~834 GB free** (training outputs will take some of that too).

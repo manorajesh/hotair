@@ -1,0 +1,47 @@
+{
+ "camera": "L",
+ "fps": 59.94005994005994,
+ "offset_s": -17.64935162620934,
+ "window": {
+  "name": "take2_0199.86",
+  "take": "take2",
+  "t0_s": 199.85949096935764,
+  "t1_s": 209.82615763602587
+ },
+ "refA": {
+  "stretch_s": [
+   153.01791829287603,
+   190.405568292876
+  ],
+  "side": "end"
+ },
+ "refB": {
+  "stretch_s": [
+   369.383768292876,
+   384.08208495954267
+  ],
+  "side": "start"
+ },
+ "params": {
+  "store_factor": 1,
+  "ref_frames": 120,
+  "ref_span_s": 8.0,
+  "mask_blur_px": 16,
+  "dark": 0.45,
+  "mask_grow_px": 32,
+  "conf_ramp_px": 64,
+  "norm_px": 12,
+  "store": "b2",
+  "flow_quant_px": 0.001
+ },
+ "dis": {},
+ "sources": [
+  {
+   "path": "L_takes.MP4",
+   "frame0": 0
+  }
+ ],
+ "out": "flow_takes/take2/take2_0199.86/L",
+ "refs_cache_dir": "refs_cache",
+ "code_commit": "a1f6688"
+}

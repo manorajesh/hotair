@@ -1,0 +1,63 @@
+{
+ "camera": "R",
+ "fps": 59.94005994005994,
+ "offset_s": -31.212824302664593,
+ "window": {
+  "name": "take1_0060.73",
+  "take": "take1",
+  "t0_s": 60.73282430266921,
+  "t1_s": 69.97782430267065
+ },
+ "refA": {
+  "stretch_s": [
+   37.469074302664595,
+   61.460007635997925
+  ],
+  "side": "end"
+ },
+ "refB": {
+  "stretch_s": [
+   153.48467430266462,
+   190.7722243026646
+  ],
+  "side": "start"
+ },
+ "params": {
+  "store_factor": 1,
+  "ref_frames": 120,
+  "ref_span_s": 8.0,
+  "mask_blur_px": 16,
+  "dark": 0.45,
+  "mask_grow_px": 32,
+  "conf_ramp_px": 64,
+  "norm_px": 12,
+  "store": "b2",
+  "flow_quant_px": 0.001
+ },
+ "dis": {},
+ "sources": [
+  {
+   "path": "R_takes_slice1.MP4",
+   "frame0": 0
+  },
+  {
+   "path": "R_takes_slice2.MP4",
+   "frame0": 8670
+  },
+  {
+   "path": "R_takes_slice3.MP4",
+   "frame0": 17340
+  },
+  {
+   "path": "R_takes_slice4.MP4",
+   "frame0": 26010
+  },
+  {
+   "path": "R_takes_slice5.MP4",
+   "frame0": 34680
+  }
+ ],
+ "out": "flow_takes/take1/take1_0060.73/R",
+ "refs_cache_dir": "refs_cache",
+ "code_commit": "a1f6688"
+}
