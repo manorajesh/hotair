@@ -47,7 +47,11 @@ DEFAULTS = dict(
     steps=4000, rays_per_camera=4096, samples_per_ray=128, fd_mm=1.0,
     lr=2e-2, smooth_space=1e-3, tv_space=0.0, smooth_time=1e-2, l1=2e-3, huber=3.0,
     signal_fraction=0.5, signal_z=3.0,
+    outlier_px=0.5, outlier_dilate=1, min_bin_valid=0.5,   # bins: |D| above outlier_px (native px) -> weight 0, grown by
+                                                            # outlier_dilate bins; bins less than min_bin_valid valid -> 0
     nuisance="affine", nuisance_l2=1e-2,
+    coverage=0.0, coverage_min=2, coverage_w=0.3,   # soft space carving: L1 on dT where < coverage_min cameras see validly
+    hull=False, hull_cell_m=0.01, hull_blur_m=0.015, hull_tcells_per_s=12,   # dT x (>= coverage_min valid views), smooth
     rolling_shutter_s={},                         # per camera: readout time (s), t = middle row
     camera_weight_cap=None,
     seed=0, log_every=100, snapshot_every=0,
@@ -100,7 +104,7 @@ def prepare(pkg, window, cfg, out_path, device="cuda", log=print, t_range=None):
     log(f"PREPARE window {window}: cameras {names}, reference clock {t0:.4f}-{t1:.4f} s ({t1 - t0:.2f} s)")
     cen = np.array(s["box_center_m"], float) if s["box_center_m"] is not None else None
     out = dict(window=window, t0=float(t0), t1=float(t1), cams={}, settings=s)
-    pre = {}
+    pre, scale_native = {}, {}
     for k in names:
         c, f = cams[k], fl[k]
         inwin = (f.t >= t0 - 1e-6) & (f.t <= t1 + 1e-6)
@@ -122,6 +126,8 @@ def prepare(pkg, window, cfg, out_path, device="cuda", log=print, t_range=None):
             w = torch.where(ok, w, torch.zeros_like(w))
             dxy = torch.where(ok[None], dxy, torch.zeros_like(dxy))
             ws = Fn.avg_pool2d(w[None, None, :Hb * b, :Wb * b], b)[0, 0]
+            vf = Fn.avg_pool2d(ok.float()[None, None, :Hb * b, :Wb * b], b)[0, 0]      # valid share of the bin
+            ws = torch.where(vf < s["min_bin_valid"], torch.zeros_like(ws), ws)
             m = Fn.avg_pool2d((dxy * w)[None, :, :Hb * b, :Wb * b], b)[0] / ws.clamp(min=1e-6)
             D.append((m * s["flow_sign"]).permute(1, 2, 0).half().cpu())
             Wt.append(ws.half().cpu())
@@ -129,11 +135,24 @@ def prepare(pkg, window, cfg, out_path, device="cuda", log=print, t_range=None):
         ub = gu[:Wb * b].reshape(Wb, b).mean(1)
         vb = gv[:Hb * b].reshape(Hb, b).mean(1)
         pre[k] = dict(D=D, W=Wt, t=f.t[sel], u=ub, v=vb, bin=b, za=za)
+        scale_native[k] = f.scale_xy[0]
         log(f"  {k}: {len(sel)} frames {f.fps:.3f} fps, flow grid {f.W}x{f.H} (x{f.scale_xy[0]:g} to native), "
             f"bins of {b} px -> {Wb}x{Hb}, ~{b * f.scale_xy[0] * za / c.K[0, 0] * 1000:.2f} mm at {za:.2f} m")
     # noise per bin (robust), its spatial correlation, and where the signal is
     for k, p in pre.items():
         D, Wt = p["D"].float(), p["W"].float()
+        # physical bound: breath and speech deflect by hundredths of a px; px-scale flow is silhouette edges, hands moving
+        # over the board or flow failures. Zero them and their neighbours (and mostly-masked bins at mask edges).
+        n0 = int((Wt > 0).sum())   # (bins less than min_bin_valid valid were zeroed while binning)
+        bad = (D.norm(dim=-1) * float(scale_native[k]) > s["outlier_px"]) & (Wt > 0)
+        if s["outlier_dilate"] > 0:
+            r = int(s["outlier_dilate"])
+            bad = Fn.max_pool2d(bad.float()[:, None], 2 * r + 1, 1, r)[:, 0] > 0
+        Wt = torch.where(bad, torch.zeros_like(Wt), Wt)
+        D = torch.where((Wt > 0)[..., None], D, torch.zeros_like(D))
+        p["D"], p["W"] = D.half(), Wt.half()
+        log(f"  {k}: outliers > {s['outlier_px']:g} px (dilated {s['outlier_dilate']}) removed: "
+            f"{(1 - int((Wt > 0).sum()) / max(n0, 1)) * 100:.2f}% of bins")
         good = Wt > 0.5
         x = D[good]
         med = x.median(0).values
@@ -237,6 +256,7 @@ def build_model(spec):
             H = spec["hidden"]
             s.mlp = nn.Sequential(nn.Linear(C * s.nscale, H), nn.ReLU(), nn.Linear(H, H), nn.ReLU(), nn.Linear(H, 1))
             s.beta = float(spec.get("softplus_beta", 10.0))   # sharp softplus: ~0.001 K floor instead of ~0.05 K
+            s.grad_floor = float(spec.get("grad_floor", 0.05))
             nn.init.constant_(s.mlp[-1].bias, -3.0 if spec["warm_only"] else 0.0)
             if not spec["warm_only"]:
                 nn.init.normal_(s.mlp[-1].weight, std=1e-3)
@@ -256,7 +276,16 @@ def build_model(spec):
                     i += 1
                 feats.append(f)
             raw = s.mlp(torch.cat(feats, -1)).squeeze(-1)
-            dT = Fn.softplus(raw, beta=s.beta) if s.warm_only else raw
+            if s.warm_only:
+                dT = Fn.softplus(raw, beta=s.beta)
+                if s.training and s.grad_floor > 0:
+                    # straight-through floor on d dT / d raw (= sigmoid(beta raw), ~1e-6 for a cold cell at beta 10):
+                    # same values, but a cold cell can still warm up if the data asks for heat there.
+                    g = torch.sigmoid(s.beta * raw.detach())
+                    extra = (s.grad_floor - g).clamp(min=0)
+                    dT = dT + extra * (raw - raw.detach())
+            else:
+                dT = raw
             dist = (1 - xn.abs()) * s.halfsize                       # metres to the nearest face, per axis
             w = (dist / s.taper).clamp(0, 1)
             w = w * w * (3 - 2 * w)
@@ -285,7 +314,7 @@ def model_spec(prep, s):
     nT = max(4, int(round((prep["t1"] - prep["t0"]) * fps)) + 1)
     return dict(size=[float(x) for x in size], nT=nT, C=s["channels"], hidden=s["hidden"], vox_mm=list(s["vox_mm"]),
                 t_frac=list(s["time_fraction"]), warm_only=bool(s["warm_only"]), taper_m=float(s["taper_m"]),
-                softplus_beta=float(s.get("softplus_beta", 10.0)))
+                softplus_beta=float(s.get("softplus_beta", 10.0)), grad_floor=float(s.get("grad_floor", 0.05)))
 
 
 class Rig:
@@ -417,6 +446,101 @@ class Data:
                 rs=float(c.get("rolling_shutter_s", 0.0)), Hn=float(c.get("height", 0) or 1)))
 
 
+def coverage(data, rig, xw, tn, wmin=0.3):
+    """Number of cameras that see world points xw (N, 3) at normalised times tn (N,) on a valid bin (board, no person)."""
+    import torch
+    n = torch.zeros(len(xw), device=xw.device)
+    for c in data.cams:
+        ci = c["ci"]
+        fx, fy, cx, cy = rig.K[ci]
+        Xc = xw @ rig.R[ci].T + rig.tv[ci]
+        z = Xc[:, 2].clamp(min=1e-6)
+        u, v = fx * Xc[:, 0] / z + cx, fy * Xc[:, 1] / z + cy
+        du, dv = (c["u"][1] - c["u"][0]), (c["v"][1] - c["v"][0])
+        ix = torch.round((u - c["u"][0]) / du).long()
+        iy = torch.round((v - c["v"][0]) / dv).long()
+        ti = torch.searchsorted(c["tn"].contiguous(), tn.contiguous()).clamp(0, c["T"] - 1)
+        ok = (ix >= 0) & (ix < c["W"]) & (iy >= 0) & (iy < c["H"]) & (Xc[:, 2] > 0)
+        w = c["Wt"][ti, iy.clamp(0, c["H"] - 1), ix.clamp(0, c["W"] - 1)].float()
+        n = n + (ok & (w > wmin)).float()
+    return n
+
+
+def build_hull(data, rig, s, device):
+    """Smooth mask (1, 1, T, Z, Y, X) -> used via grid_sample: 1 where >= coverage_min cameras see a valid bin."""
+    import torch
+    import torch.nn.functional as Fn
+    size = (rig.hi - rig.lo).cpu().numpy()
+    n = [max(4, int(round(L / s["hull_cell_m"])) + 1) for L in size]
+    nt = max(2, int(round((rig.t1 - rig.t0) * s["hull_tcells_per_s"])) + 1)
+    g = [torch.linspace(-1, 1, k, device=device) for k in n]
+    G = torch.stack(torch.meshgrid(*g, indexing="ij"), -1).view(-1, 3)
+    xw = rig.lo + (G + 1) / 2 * (rig.hi - rig.lo)
+    vols = []
+    for tn in torch.linspace(-1, 1, nt, device=device):
+        cnt = coverage(data, rig, xw, tn.expand(len(xw)), s["coverage_w"]).view(*n)
+        vols.append(((cnt - (s["coverage_min"] - 1)).clamp(0, 1)))
+    V = torch.stack(vols)[:, None]                              # (T, 1, X, Y, Z)
+    sig = s["hull_blur_m"] / s["hull_cell_m"]
+    if sig > 0:
+        r = int(3 * sig) + 1
+        k = torch.exp(-torch.arange(-r, r + 1, device=device, dtype=torch.float32) ** 2 / (2 * sig * sig))
+        k = k / k.sum()
+        V = Fn.conv3d(V, k.view(1, 1, -1, 1, 1), padding=(r, 0, 0))
+        V = Fn.conv3d(V, k.view(1, 1, 1, -1, 1), padding=(0, r, 0))
+        V = Fn.conv3d(V, k.view(1, 1, 1, 1, -1), padding=(0, 0, r))
+    V = V[:, 0].permute(0, 3, 2, 1).contiguous()               # (T, Z, Y, X)
+    return V, nt
+
+
+class HullField(__import__("torch").nn.Module):
+    """dT(x, t) x hull(x, t): heat only where enough cameras see the board."""
+
+    def __init__(s, model, hull):
+        super().__init__()
+        s.model = model
+        s.register_buffer("hull", hull[None, None])            # (1, 1, T, Z, Y, X)
+        s.T = hull.shape[0]
+
+    @property
+    def beta(s):
+        return s.model.beta
+
+    @beta.setter
+    def beta(s, v):
+        s.model.beta = v
+
+    def regulariser(s):
+        return s.model.regulariser()
+
+    def mask(s, xn, tn):
+        """Trilinear in space, nearest hull time cell; points outside the box get 0."""
+        import torch
+        H = s.hull[0, 0]                                       # (T, Z, Y, X)
+        T, Z, Y, X = H.shape
+        ti = torch.round((tn + 1) / 2 * (T - 1)).long().clamp(0, T - 1)
+        fx = ((xn[:, 0] + 1) / 2 * (X - 1)).clamp(0, X - 1 - 1e-4)
+        fy = ((xn[:, 1] + 1) / 2 * (Y - 1)).clamp(0, Y - 1 - 1e-4)
+        fz = ((xn[:, 2] + 1) / 2 * (Z - 1)).clamp(0, Z - 1 - 1e-4)
+        x0, y0, z0 = fx.floor().long(), fy.floor().long(), fz.floor().long()
+        ax, ay, az = fx - x0, fy - y0, fz - z0
+        flat = H.reshape(-1)
+        base = ti * (Z * Y * X)
+        out = torch.zeros_like(fx)
+        for dz in (0, 1):
+            wz = az if dz else 1 - az
+            for dy in (0, 1):
+                wy = ay if dy else 1 - ay
+                for dx in (0, 1):
+                    wx = ax if dx else 1 - ax
+                    out = out + wz * wy * wx * flat[base + (z0 + dz) * (Y * X) + (y0 + dy) * X + (x0 + dx)]
+        inside = (xn.abs() <= 1).all(-1)
+        return out * inside
+
+    def forward(s, xn, tn):
+        return s.model(xn, tn) * s.mask(xn, tn)
+
+
 def _nuisance_params(data, mode, device):
     import torch
     nper = {"none": 0, "offset": 2, "affine": 6}[mode]
@@ -489,11 +613,26 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
     data = Data(prep, rig, device)
     spec = model_spec(prep, s)
     model = build_model(spec).to(device)
+    if s.get("init_from"):
+        ck0 = torch.load(os.path.join(s["init_from"], "bos_field.pt"), map_location=device, weights_only=False)
+        model.load_state_dict(ck0["state"])
+        log(f"  warm start from {s['init_from']}")
+    base_model = model
+    if s["hull"]:
+        hull, nth = build_hull(data, rig, s, device)
+        model = HullField(base_model, hull).to(device)
+        log(f"  hull: >= {s['coverage_min']} valid views, {nth} time cells, {tuple(hull.shape[1:])} cells; "
+            f"mean {float(hull.mean()):.3f} of the box x window")
     nuis, nper = _nuisance_params(data, s["nuisance"], device)
+    if s.get("init_from"):
+        with torch.no_grad():
+            for p_, q_ in zip(nuis, ck0.get("nuisance", [])):
+                if p_.shape == q_.shape:
+                    p_.copy_(q_.to(device))
     if world > 1:
         for p in list(model.parameters()) + nuis:
             dist.broadcast(p.data, 0)
-    params = list(model.parameters())
+    params = list(base_model.parameters())
     opt = torch.optim.Adam([{"params": params, "lr": s["lr"]}, {"params": nuis, "lr": 1e-3}])
     steps = int(s["steps"])
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps, eta_min=s["lr"] / 20)
@@ -509,7 +648,7 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
     beta_end = float(spec.get("softplus_beta", 10.0))
     for step in range(steps):
         # warm-only output softplus(beta raw)/beta: learn with beta 1, then sharpen to beta_end (removes the floor)
-        model.beta = 1.0 + (beta_end - 1.0) * min(1.0, step / max(1, 0.5 * steps))
+        model.beta = beta_end if s.get("init_from") else 1.0 + (beta_end - 1.0) * min(1.0, step / max(1, 0.5 * steps))
         loss_data = 0.0
         l1 = 0.0
         stats = []
@@ -539,9 +678,14 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         # sparsity on dT at random points of the box and window
         xr = torch.rand(65536, 3, device=device, generator=gen) * 2 - 1
         tr = torch.rand(65536, device=device, generator=gen) * 2 - 1
-        sp = model(xr, tr).abs().mean()
+        dTr = model(xr, tr)
+        sp = dTr.abs().mean()
+        cov_term = 0.0
+        if s["coverage"]:
+            ncov = coverage(data, rig, rig.lo + (xr + 1) / 2 * (rig.hi - rig.lo), tr, s["coverage_w"])
+            cov_term = s["coverage"] * (dTr * (s["coverage_min"] - ncov).clamp(min=0)).mean()
         rsp, rtv, rtm = model.regulariser()
-        total = loss_data + s["l1"] * sp + s["smooth_space"] * rsp + s["tv_space"] * rtv + s["smooth_time"] * rtm + l1
+        total = loss_data + s["l1"] * sp + s["smooth_space"] * rsp + s["tv_space"] * rtv + s["smooth_time"] * rtm + l1 + cov_term
         opt.zero_grad(set_to_none=True)
         total.backward()
         if world > 1:
@@ -563,7 +707,9 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
             log(f"  step {step:5d}  data " + " ".join(f"{k} {x:.3f}" for k, x in zip(rig.names, m)) +
                 f"  mean dT {float(sp):.5f} K  max {mx:.2f} K  beta {model.beta:.1f}  {el:.0f}s ({el / (step + 1):.3f} s/step)")
     if rank == 0:
-        torch.save(dict(state=model.state_dict(), spec=spec, settings=s, nuisance=[p.detach().cpu() for p in nuis],
+        if s["hull"]:
+            torch.save(dict(hull=model.hull[0, 0].cpu()), os.path.join(outdir, "hull.pt"))
+        torch.save(dict(state=base_model.state_dict(), spec=spec, settings=s, nuisance=[p.detach().cpu() for p in nuis],
                         nper=nper, history=np.array(hist)), os.path.join(outdir, "bos_field.pt"))
         log(f"  saved {os.path.join(outdir, 'bos_field.pt')} after {time.time() - t_start:.0f} s")
     if world > 1:
@@ -593,6 +739,9 @@ def load(outdir, prep, device="cuda:0"):
     ck = torch.load(os.path.join(outdir, "bos_field.pt"), map_location=device, weights_only=False)
     model = build_model(ck["spec"]).to(device)
     model.load_state_dict(ck["state"])
+    hp = os.path.join(outdir, "hull.pt")
+    if ck["settings"].get("hull") and os.path.exists(hp):
+        model = HullField(model, torch.load(hp, map_location=device)["hull"]).to(device)
     model.eval()
     return model, ck
 
