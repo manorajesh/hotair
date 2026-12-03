@@ -611,6 +611,16 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
     torch.manual_seed(s["seed"])
     rig = Rig(prep, device)
     data = Data(prep, rig, device)
+    if s.get("train_cams"):
+        # leave-one-camera-out: fit only these cameras (their likelihood shares renormalised to 1); the hull and the
+        # coverage then also use only them, so the held-out camera contributes nothing to the fit
+        keep = list(s["train_cams"])
+        data.cams = [c for c in data.cams if c["name"] in keep]
+        tot = sum(c["cw"] for c in data.cams)
+        for c in data.cams:
+            c["cw"] = c["cw"] / tot
+        log(f"  training cameras: {[c['name'] for c in data.cams]} (held out: "
+            f"{[k for k in prep['cams'] if k not in keep]})")
     spec = model_spec(prep, s)
     model = build_model(spec).to(device)
     if s.get("init_from"):
@@ -710,6 +720,7 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         if s["hull"]:
             torch.save(dict(hull=model.hull[0, 0].cpu()), os.path.join(outdir, "hull.pt"))
         torch.save(dict(state=base_model.state_dict(), spec=spec, settings=s, nuisance=[p.detach().cpu() for p in nuis],
+                        nuisance_names=[c["name"] for c in data.cams],
                         nper=nper, history=np.array(hist)), os.path.join(outdir, "bos_field.pt"))
         log(f"  saved {os.path.join(outdir, 'bos_field.pt')} after {time.time() - t_start:.0f} s")
     if world > 1:

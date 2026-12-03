@@ -170,8 +170,10 @@ def render_all(outdir, cfg=None, log=print, device="cuda:0"):
         P = np.stack([predict_frame(model, rig, c, i, ns=rc["check_ns"], h=h, occ=occ).cpu().numpy() for i in idx])
         log(f"  {c['name']}: predicted {len(idx)} frames of {c['W']}x{c['H']} bins in {time.time() - tc:.0f} s")
         nper = ck.get("nper", 0)
-        if nper:
-            nu = ck["nuisance"][c["ci"]].cpu().numpy()[idx]
+        names = ck.get("nuisance_names") or [cc["name"] for cc in data.cams]
+        held_out = c["name"] not in names
+        if nper and not held_out:
+            nu = ck["nuisance"][names.index(c["name"])].cpu().numpy()[idx]
             un = (c["u"].cpu().numpy() - c["u"].cpu().numpy().mean()) / (c["u"].cpu().numpy().std() + 1e-6)
             vn = (c["v"].cpu().numpy() - c["v"].cpu().numpy().mean()) / (c["v"].cpu().numpy().std() + 1e-6)
             nu_img = nu[:, None, None, 0:2] + (nu[:, None, None, 2:4] * un[None, None, :, None] + nu[:, None, None, 4:6] * vn[None, :, None, None] if nper == 6 else 0)
@@ -179,8 +181,31 @@ def render_all(outdir, cfg=None, log=print, device="cuda:0"):
             nu_img = 0
         M = c["D"][idx].float().cpu().numpy()
         Wt = c["Wt"][idx].float().cpu().numpy()
-        Pn = P + nu_img
         sel = Wt > 0.5
+        extra = {}
+        if held_out:
+            # leave-one-camera-out: the field never saw this camera. Its per-frame affine shake term (6 numbers per
+            # frame vs ~50k bins) is alignment, not air, so fit it by least squares to (measured - predicted); report
+            # the scores both with and without it.
+            un = (c["u"].cpu().numpy() - c["u"].cpu().numpy().mean()) / (c["u"].cpu().numpy().std() + 1e-6)
+            vn = (c["v"].cpu().numpy() - c["v"].cpu().numpy().mean()) / (c["v"].cpu().numpy().std() + 1e-6)
+            UU, VV = np.meshgrid(un, vn)
+            nu_img = np.zeros_like(P)
+            for j in range(len(idx)):
+                m = sel[j]
+                if m.sum() < 50:
+                    continue
+                A = np.stack([np.ones(m.sum()), UU[m], VV[m]], 1)
+                for comp in (0, 1):
+                    coef, *_ = np.linalg.lstsq(A, (M[j, ..., comp] - P[j, ..., comp])[m], rcond=None)
+                    nu_img[j, ..., comp] = coef[0] + coef[1] * UU + coef[2] * VV
+            a0, b0 = P[sel].ravel(), M[sel].ravel()
+            mag0 = np.linalg.norm(P, axis=-1)
+            st0 = sel & (mag0 > np.percentile(mag0[sel], 99))
+            extra = dict(held_out=True, corr_no_affine=float(np.corrcoef(a0, b0)[0, 1]),
+                         corr_strongest_1pct_no_affine=float(np.corrcoef(P[st0].ravel(), M[st0].ravel())[0, 1]),
+                         slope_no_affine=float((a0 * b0).sum() / max((a0 * a0).sum(), 1e-12)))
+        Pn = P + nu_img
         a, b = Pn[sel].ravel(), M[sel].ravel()
         corr = float(np.corrcoef(a, b)[0, 1])
         slope = float((a * b).sum() / max((a * a).sum(), 1e-12))
@@ -191,9 +216,11 @@ def render_all(outdir, cfg=None, log=print, device="cuda:0"):
         res = (M - Pn) / c["sigma"]
         chi = float(np.sqrt((res[sel] ** 2).mean()))
         metrics[c["name"]] = dict(corr=corr, corr_strongest_1pct=corr_s, slope_measured_on_predicted=slope,
-                                  residual_rms_sigma=chi, sigma_px=c["sigma"], frames_checked=len(idx))
-        log(f"  {c['name']}: seen vs predicted corr {corr:.3f} (all), {corr_s:.3f} (strongest 1%), slope {slope:.2f}, "
-            f"residual RMS {chi:.2f} sigma")
+                                  residual_rms_sigma=chi, sigma_px=c["sigma"], frames_checked=len(idx), **extra)
+        log(f"  {c['name']}{' (HELD OUT)' if held_out else ''}: seen vs predicted corr {corr:.3f} (all), {corr_s:.3f} "
+            f"(strongest 1%), slope {slope:.2f}, residual RMS {chi:.2f} sigma"
+            + (f"; without the affine term: corr {extra['corr_no_affine']:.3f}, {extra['corr_strongest_1pct_no_affine']:.3f}, "
+               f"slope {extra['slope_no_affine']:.2f}" if held_out else ""))
         preds[c["name"]] = (idx, P, M, Wt, res)
         # residual maps (time RMS, standardised) and predicted-signal RMS
         rr = np.sqrt(np.nanmean(np.where(sel[..., None], res, np.nan) ** 2, axis=(0, 3)))
