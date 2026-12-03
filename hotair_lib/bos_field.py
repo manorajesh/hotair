@@ -55,6 +55,12 @@ DEFAULTS = dict(
     rolling_shutter_s={},                         # per camera: readout time (s), t = middle row
     camera_weight_cap=None,
     seed=0, log_every=100, snapshot_every=0,
+    # transport prior: a velocity field u(x, t) (K-Planes, 3 outputs, m/s) and, at random collocation points, the
+    # residual r = dT/dt + u.grad T - kappa lap T (finite differences). Heat that vanishes unexplained (r < 0) costs
+    # r^2; heat that appears (r > 0: sources, the mouth and the body) costs transport_src * |r| (sparse sources).
+    transport=0.0, transport_src=0.05, transport_kappa=2e-4, transport_pts=16384, transport_r0=50.0,
+    transport_fd_mm=6.0, vel_vox_mm=[96, 48, 24], vel_time_fraction=[0.03, 0.06, 0.12], vel_channels=8,
+    vel_lr=5e-3, vel_div=1.0, vel_smooth=1e-3, vel_l2=1e-3,
 )
 
 
@@ -254,7 +260,8 @@ def build_model(spec):
                     s.pl.append(nn.Parameter(init))
                     s.time_plane.append(b == 3)
             H = spec["hidden"]
-            s.mlp = nn.Sequential(nn.Linear(C * s.nscale, H), nn.ReLU(), nn.Linear(H, H), nn.ReLU(), nn.Linear(H, 1))
+            s.nout = int(spec.get("out", 1))
+            s.mlp = nn.Sequential(nn.Linear(C * s.nscale, H), nn.ReLU(), nn.Linear(H, H), nn.ReLU(), nn.Linear(H, s.nout))
             s.beta = float(spec.get("softplus_beta", 10.0))   # sharp softplus: ~0.001 K floor instead of ~0.05 K
             s.grad_floor = float(spec.get("grad_floor", 0.05))
             nn.init.constant_(s.mlp[-1].bias, -3.0 if spec["warm_only"] else 0.0)
@@ -275,7 +282,10 @@ def build_model(spec):
                     f = f * Fn.grid_sample(s.pl[i], g, align_corners=True, padding_mode="border").view(C, -1).T
                     i += 1
                 feats.append(f)
-            raw = s.mlp(torch.cat(feats, -1)).squeeze(-1)
+            raw = s.mlp(torch.cat(feats, -1))
+            if s.nout > 1:
+                return raw                                           # e.g. a velocity field (N, 3), no taper
+            raw = raw.squeeze(-1)
             if s.warm_only:
                 dT = Fn.softplus(raw, beta=s.beta)
                 if s.training and s.grad_floor > 0:
@@ -590,6 +600,48 @@ def predict_frame(model, rig, c, ti, ns=None, h=None, chunk=16384, occ=None):
     return D.view(c["H"], c["W"], 2)
 
 
+def velocity_spec(prep, s):
+    sp = model_spec(prep, s)
+    return dict(sp, C=int(s["vel_channels"]), vox_mm=list(s["vel_vox_mm"]), t_frac=list(s["vel_time_fraction"]),
+                warm_only=False, out=3)
+
+
+def transport_residual(model, vel, rig, s, n, gen, device):
+    """Advection-diffusion residual at n random points of the box and window (finite differences on the field).
+    Returns (loss, stats dict). Coordinates are normalised: x in [-1, 1] over the box, t in [-1, 1] over the window."""
+    import torch
+    size = (rig.hi - rig.lo).float()                                  # (3,) metres
+    T_s = float(rig.t1 - rig.t0)
+    x = torch.rand(n, 3, device=device, generator=gen) * 1.9 - 0.95
+    t = torch.rand(n, device=device, generator=gen) * 1.9 - 0.95
+    hx = 2 * (s["transport_fd_mm"] / 1000) / size                     # (3,) normalised step per axis
+    ht = 2 * (1 / 30.0) / T_s                                         # ~one frame
+    pts, tts = [x], [t]
+    for i in range(3):
+        e = torch.zeros(3, device=device); e[i] = 1
+        pts += [x + e * hx[i], x - e * hx[i]]; tts += [t, t]
+    pts += [x, x]; tts += [t + ht, t - ht]
+    T = model(torch.cat(pts), torch.cat(tts)).view(9, n)
+    T0 = T[0]
+    grad = torch.stack([(T[1 + 2 * i] - T[2 + 2 * i]) / (2 * s["transport_fd_mm"] / 1000) for i in range(3)], -1)   # K/m
+    lap = sum((T[1 + 2 * i] + T[2 + 2 * i] - 2 * T0) for i in range(3)) / (s["transport_fd_mm"] / 1000) ** 2
+    dTdt = (T[7] - T[8]) / (2 / 30.0)                                 # K/s
+    u = vel(x, t)                                                      # (n, 3) m/s
+    r = (dTdt + (u * grad).sum(-1) - s["transport_kappa"] * lap) / s["transport_r0"]
+    loss = (r.clamp(max=0) ** 2).mean() + s["transport_src"] * r.clamp(min=0).mean()
+    # velocity: divergence-free (finite differences, same step), small, smooth
+    up = [vel(x + torch.eye(3, device=device)[i] * hx[i], t) for i in range(3)]
+    um = [vel(x - torch.eye(3, device=device)[i] * hx[i], t) for i in range(3)]
+    div = sum((up[i][:, i] - um[i][:, i]) / (2 * s["transport_fd_mm"] / 1000) for i in range(3))   # 1/s
+    rv, _, rvt = vel.regulariser()
+    vloss = s["vel_div"] * (div ** 2).mean() / 100.0 + s["vel_l2"] * (u ** 2).mean() + s["vel_smooth"] * (rv + rvt)
+    warm = T0 > 0.5
+    st = dict(r_neg=float((r.clamp(max=0) ** 2).mean()), r_pos=float(r.clamp(min=0).mean()),
+              u_rms_warm=float(u[warm].norm(dim=-1).pow(2).mean().sqrt()) if warm.any() else 0.0,
+              div_rms=float(div.pow(2).mean().sqrt()))
+    return loss, vloss, st
+
+
 def train_worker(rank, world, prep_path, cfg, outdir, log_path):
     import torch
     import torch.distributed as dist
@@ -643,7 +695,20 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         for p in list(model.parameters()) + nuis:
             dist.broadcast(p.data, 0)
     params = list(base_model.parameters())
-    opt = torch.optim.Adam([{"params": params, "lr": s["lr"]}, {"params": nuis, "lr": 1e-3}])
+    groups = [{"params": params, "lr": s["lr"]}, {"params": nuis, "lr": 1e-3}]
+    vel = None
+    if s["transport"] > 0:
+        vel = build_model(velocity_spec(prep, s)).to(device)
+        if s.get("init_from") and ck0.get("vel_state") is not None:
+            vel.load_state_dict(ck0["vel_state"])
+        if world > 1:
+            for p in vel.parameters():
+                dist.broadcast(p.data, 0)
+        groups.append({"params": list(vel.parameters()), "lr": s["vel_lr"]})
+        params = params + list(vel.parameters())
+        log(f"  transport prior: weight {s['transport']}, sources x{s['transport_src']}, kappa {s['transport_kappa']} m^2/s, "
+            f"{s['transport_pts']} points/step; velocity field {sum(p.numel() for p in vel.parameters()) / 1e6:.2f}M parameters")
+    opt = torch.optim.Adam(groups)
     steps = int(s["steps"])
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps, eta_min=s["lr"] / 20)
     gen = torch.Generator(device=device)
@@ -696,6 +761,10 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
             cov_term = s["coverage"] * (dTr * (s["coverage_min"] - ncov).clamp(min=0)).mean()
         rsp, rtv, rtm = model.regulariser()
         total = loss_data + s["l1"] * sp + s["smooth_space"] * rsp + s["tv_space"] * rtv + s["smooth_time"] * rtm + l1 + cov_term
+        tst = None
+        if vel is not None:
+            ltr, lvel, tst = transport_residual(model, vel, rig, s, int(s["transport_pts"]), gen, device)
+            total = total + s["transport"] * ltr + lvel
         opt.zero_grad(set_to_none=True)
         total.backward()
         if world > 1:
@@ -715,12 +784,16 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
                          for tq in torch.linspace(-0.8, 0.8, 5))
             el = time.time() - t_start
             log(f"  step {step:5d}  data " + " ".join(f"{k} {x:.3f}" for k, x in zip([c["name"] for c in data.cams], m)) +
-                f"  mean dT {float(sp):.5f} K  max {mx:.2f} K  beta {model.beta:.1f}  {el:.0f}s ({el / (step + 1):.3f} s/step)")
+                f"  mean dT {float(sp):.5f} K  max {mx:.2f} K  beta {model.beta:.1f}  {el:.0f}s ({el / (step + 1):.3f} s/step)" +
+                (f"  | transport r- {tst['r_neg']:.4f} r+ {tst['r_pos']:.4f} |u| warm {tst['u_rms_warm']:.2f} m/s div {tst['div_rms']:.2f}/s"
+                 if tst else ""))
     if rank == 0:
         if s["hull"]:
             torch.save(dict(hull=model.hull[0, 0].cpu()), os.path.join(outdir, "hull.pt"))
         torch.save(dict(state=base_model.state_dict(), spec=spec, settings=s, nuisance=[p.detach().cpu() for p in nuis],
                         nuisance_names=[c["name"] for c in data.cams],
+                        vel_state=vel.state_dict() if vel is not None else None,
+                        vel_spec=velocity_spec(prep, s) if vel is not None else None,
                         nper=nper, history=np.array(hist)), os.path.join(outdir, "bos_field.pt"))
         log(f"  saved {os.path.join(outdir, 'bos_field.pt')} after {time.time() - t_start:.0f} s")
     if world > 1:
