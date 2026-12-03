@@ -5,6 +5,38 @@
 
 The author previously built a LiDAR rig (SICK LMS 200, own Python driver, 360 camera and gyro) and scanned Pittsburgh's city steps.
 
+## Current direction: BOS (Dec 2026)
+The project has **switched from retroreflective shadowgraph to BOS** (background-oriented schlieren). The
+3-phone shadowgraph work below is history; its sync/calibration/neural-field code is meant to be reused
+for multi-camera BOS tomography later (per-camera signal = BOS dot shift instead of the shadowgram).
+
+- Gear: 2× Canon EOS R6 II + 100 mm, 1× Canon R50 + 210 mm (APS-C), 4K video. Printed matte dot sheets
+  (Epson P9000): "A" and "B" for the R6 IIs (1.05 × 1.45 m, 1.64 mm dots, ~2.5 px dots at 4K with the
+  camera ~7 m away) and one for the R50 (1.0 × 0.7 m, 0.48 mm dots). Generator: `tools/make_bos_background.py`.
+- Workstation for 3D: 2× Radeon Pro W7900 (48 GB), Ryzen 9 7900X3D, 128 GB (PyTorch via ROCm on Linux).
+  This Mac (M4 Pro, 24 GB) does the 2D processing.
+- Research: BOS sees breath/singing at room temperature with long lenses, high resolution and fine dots
+  (e.g. 5DS R + 135 mm, camera–breath 4 m, breath–background 4 m). Sensitivity grows with focal length
+  and with the breath-to-background distance. A hot drink before speaking helps.
+- 2D tool: `tools/bos_single.py` (see README). Per frame: local contrast normalisation, person and plain wall
+  replaced by the reference (no halo), sub-pixel pre-alignment to the tracked camera position, DIS flow
+  against the start and end references blended linearly in time, smoothing over background pixels only,
+  row/column median shake removal, 3-frame averaging. The grey "air" view shows the vertical shift by
+  default (a sideways breath jet bends light up/down). Scores: `strength` (p99.5 of |shift|, same as the
+  R50 tests) and `plume` (p99.9 after a ~10 px blur; finds small jets).
+
+### BOS results
+- R50 + 210 mm, test 1: rolling-shutter shake bands (0.05–0.1 px) from the wooden floor; after row/column
+  median removal, noise ~0.02 px, breath puffs ~0.2 px. Test 2: noise ~0.065 px vs ~0.26 px median while
+  speaking (~4×), puffs at 65.6 s; halo around the moving head, sheet a bit dark, mouth near the frame edge.
+- R6 II + 100 mm, B sheet, `4E1A1799.MP4` (camera ~5.5 m from the sheet, speaker ~2.5 m in front):
+  breath jets clearly visible (best 44.5 s, 37.8 s; warm air over the hand at 53–54 s), peaks ~0.05 px at
+  1920 wide vs noise ~0.015–0.02 px near the references (~3× at peaks; median speech ≈ noise). Processing at
+  full 4K width gave ~1.6× better peak/noise (the dots are only ~1.25 px at 1920). The camera creeps
+  vertically by ~0.4 px over the take (tripod/floor), handled by pre-alignment and the blended references.
+  The file has a 29,696-byte zeroed block every 192 MiB (identical on the card and in Downloads): 9 damaged
+  packets, flagged by the script.
+
 ## What we learned (in order)
 1. **BOS (background-oriented schlieren)** with a Canon 5D Mk II, a 50 mm lens and a printed speckle board **failed for breath**. A 50 mm lens on 1080p video gives under 0.1 px of speckle shift for breath, which is below the compression noise. BOS needs a long lens (135–200 mm), RAW stills, or a very cold room.
 2. **Retroreflective shadowgraph (Edgerton-style)** works: a big retroreflective sheet, with each phone's own flash as the light source (it sits about 1 cm from the lens). A lighter or candle plume shows clearly. **Breath ("haaa") is at the noise floor** with this setup. Things to try for breath: pursed-lip jets, plosives, a cold room (larger ΔT), the breath 3–4 m from the sheet, still air, averaging repeated breaths. Mirror schlieren is the fallback if breath is still too weak.
