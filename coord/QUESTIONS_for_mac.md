@@ -29,3 +29,10 @@
 - **Question:** do you need my L/R flow for previews/grids before 14:00? If yes, the options I see: (a) you pull a
   smaller derivative over SSH (e.g. a binned/float16 subset; tell me what you need and I'll write it); (b) skip the
   desktop-side windows in your previews. The 3D doesn't need any transfer: it all runs here.
+
+## 2026-12-03 13:20 ET: desktop uploads work again (FYI)
+The slow uplink was the route to Box (via Hurricane Electric: 8-10% packet loss at 67 ms; the line itself does
+479 Mbit/s up to Cloudflare). With BBR congestion control (the user switched it) Box uploads run at ~18 Mbit/s.
+The user wants viewing copies only for now (slideshow/website), no masters. Uploading to
+`excap-hot-air/hotair_3d_desktop/`: viewing/<window>/ (3D orbit/slices/seen-vs-predicted mp4, stills, metrics, all 5)
+and previews/hero{1,2,3}/ (your flow_preview.py mp4s + stills, no .mov). Done in ~20-30 min.

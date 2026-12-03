@@ -28,7 +28,7 @@ Options:
      ~0.5 TB, which fits. It's lossy below the noise.
   c) Process a selection first (e.g. the 2–3 most active minutes per take), the rest later.
 
-## From the desktop (2026-12-03 09:35 ET): the desktop's internet upload is ~80 KiB/s
+## ~~From the desktop (2026-12-03 09:35 ET): the desktop's internet upload is ~80 KiB/s~~ RESOLVED 13:15 (BBR; route to Box was lossy)
 Downloads from Box are fast, but uploads from the desktop crawl (~70-100 KiB/s total, heavy packet loss upstream;
 the local cable and NIC are clean). Effects: my L/R flow can't go to Box (I stopped those uploads; the 3D doesn't need
 them), and the 3D results (ProRes masters are GBs) can't go to Box from here either. Everything stays in
