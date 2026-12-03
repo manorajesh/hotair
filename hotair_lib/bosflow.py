@@ -357,6 +357,59 @@ def build_ref(src, offset, stretch, n, side, p, dis_params, log):
     return ref, info, idx
 
 
+B2_CPARAMS = dict(codec="ZSTD", clevel=3, filters=["SHUFFLE"])
+
+
+def write_b2(out, F, small, meta, log=print, nthreads=8):
+    """Format v2 (a folder): dx.b2nd, dy.b2nd (T, H, W) float16; confidence.b2nd (T, H, W) uint8 = round(255 *
+    confidence); valid.b2nd (T, H, ceil(W/8)) uint8 = np.packbits(valid, axis=-1) (bitorder big); all blosc2 NDArrays,
+    zstd level 3 + byte shuffle (lossless), one chunk per frame. frames.npz: the per-frame and small arrays
+    (same keys as v1). meta.json. Read with hotair_lib.bosflow.read_b2."""
+    import blosc2
+    tmp = out.rstrip("/") + ".part"
+    os.makedirs(tmp, exist_ok=True)
+    cp = {"codec": blosc2.Codec.ZSTD, "clevel": 3, "filters": [blosc2.Filter.SHUFFLE], "nthreads": nthreads}
+    T, H, W = F["dx"].shape
+    arrays = {"dx": (np.float16, (T, H, W), lambda j: F["dx"][j]),
+              "dy": (np.float16, (T, H, W), lambda j: F["dy"][j]),
+              "confidence": (np.uint8, (T, H, W), lambda j: np.round(np.asarray(F["conf"][j], np.float32) * 255).astype(np.uint8)),
+              "valid": (np.uint8, (T, H, (W + 7) // 8), lambda j: np.packbits(F["valid"][j], axis=-1))}
+    for name, (dt, shape, get) in arrays.items():
+        a = blosc2.empty(shape, dtype=dt, chunks=(1,) + shape[1:], blocks=(1, min(shape[1], 270)) + shape[2:],
+                         urlpath=os.path.join(tmp, name + ".b2nd"), mode="w", cparams=cp)
+        for j in range(T):
+            a[j] = get(j)
+        del a
+    np.savez(os.path.join(tmp, "frames.npz"), **small)
+    meta = dict(meta, format="hotair BOS flow v2 (folder of blosc2 arrays)",
+                storage=dict(dx="float16 native px", dy="float16 native px", confidence="uint8, value/255",
+                             valid="np.packbits(valid, axis=-1), bitorder big; unpack with np.unpackbits(..., axis=-1, count=W)",
+                             compression="blosc2 zstd clevel 3 + byte shuffle, lossless; one chunk per frame"))
+    with open(os.path.join(tmp, "meta.json"), "w") as fh:
+        json.dump(meta, fh, indent=1)
+    if os.path.exists(out):
+        import shutil
+        shutil.rmtree(out)
+    os.replace(tmp, out)
+
+
+def read_b2(folder, frames=None):
+    """Load a v2 flow folder (or frames=slice/list of it). Returns a dict like the v1 npz: dx, dy (float16),
+    valid (bool), confidence (float32 0-1), the per-frame arrays and meta."""
+    import blosc2
+    W = None
+    small = dict(np.load(os.path.join(folder, "frames.npz")))
+    W = int(small["native_size"][0]) // int(small["scale_to_native"])
+    sel = slice(None) if frames is None else frames
+    out = {k: blosc2.open(os.path.join(folder, k + ".b2nd"))[sel] for k in ("dx", "dy", "confidence", "valid")}
+    out["valid"] = np.unpackbits(out["valid"], axis=-1, count=W).astype(bool)
+    out["confidence"] = out["confidence"].astype(np.float32) / 255
+    for k, v in small.items():
+        out[k] = v if v.ndim == 0 or frames is None or k in ("scale_to_native", "native_size", "ref_frames", "ref_t", "noise_px") else v[sel]
+    out["meta"] = json.load(open(os.path.join(folder, "meta.json")))
+    return out
+
+
 def process(job, workdir, jobs=10, log=print, chunk=12):
     """job: dict (see handoff README). Writes job['out'] (npz) and a sidecar JSON next to it."""
     t_all = time.time()
@@ -368,9 +421,25 @@ def process(job, workdir, jobs=10, log=print, chunk=12):
     fps, offset = src.fps, job["offset_s"]
     refs_npz = os.path.join(workdir, "refs.npz")
     log(f"  {job['camera']} {job['window']['name']}: references")
-    refA, infoA, idxA = build_ref(src, offset, job["refA"]["stretch_s"], p["ref_frames"], job["refA"]["side"], p, dis_params, log)
-    refB, infoB, idxB = build_ref(src, offset, job["refB"]["stretch_s"], p["ref_frames"], job["refB"]["side"], p, dis_params, log)
-    dAB = flow_between(refA, refB, p, make_dis(dis_params))
+    cache = None
+    if job.get("refs_cache_dir"):                 # windows of one take share their two references
+        import hashlib
+        key = hashlib.sha1(json.dumps([job["camera"], job["refA"], job["refB"], p["ref_frames"], p.get("ref_span_s"),
+                                       dis_params, p["norm_px"]], sort_keys=True).encode()).hexdigest()[:16]
+        cache = os.path.join(job["refs_cache_dir"], f"{job['camera']}_{key}.npz")
+    if cache and os.path.exists(cache):
+        z = np.load(cache)
+        refA, refB, dAB = z["refA"], z["refB"], z["dAB"]
+        infoA, infoB = json.loads(str(z["infoA"])), json.loads(str(z["infoB"]))
+        log(f"    references from the cache {os.path.basename(cache)}")
+    else:
+        refA, infoA, idxA = build_ref(src, offset, job["refA"]["stretch_s"], p["ref_frames"], job["refA"]["side"], p, dis_params, log)
+        refB, infoB, idxB = build_ref(src, offset, job["refB"]["stretch_s"], p["ref_frames"], job["refB"]["side"], p, dis_params, log)
+        dAB = flow_between(refA, refB, p, make_dis(dis_params))
+        if cache:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            np.savez(cache + ".part.npz", refA=refA, refB=refB, dAB=dAB, infoA=json.dumps(infoA), infoB=json.dumps(infoB))
+            os.replace(cache + ".part.npz", cache)
     board, _ = dot_texture(refA)
     log(f"    reference A -> B: median shift ({np.median(dAB[..., 0][board]):+.3f}, {np.median(dAB[..., 1][board]):+.3f}) px")
     np.savez(refs_npz, refA=refA, refB=refB, tA=infoA["t_ref_clock_s"], tB=infoB["t_ref_clock_s"], dAB=dAB)
@@ -423,21 +492,26 @@ def process(job, workdir, jobs=10, log=print, chunk=12):
                               method="median over frames of 1.4826 * MAD of the field over valid pixels"),
                 processing_s=time.time() - t_all)
     out = job["out"]
-    os.makedirs(os.path.dirname(out), exist_ok=True)
     F = {n: np.load(path, mmap_mode="r") for n, path in mm.items()}
-    tmp = out + ".part.npz"
-    np.savez_compressed(tmp, dx=F["dx"], dy=F["dy"], valid=F["valid"], confidence=F["conf"],
-                        t=R[:, 1], frame_index=R[:, 0].astype(np.int64), usable=usable,
-                        scale_to_native=np.int32(s), native_size=np.array([W, H], np.int32),
-                        ref_frames=np.array([infoA["frames"], infoB["frames"]], np.int64),
-                        ref_t=np.array([infoA["t_ref_clock_s"], infoB["t_ref_clock_s"]]),
-                        noise_px=noise.astype(np.float32), noise_px_frame=R[:, 8:10].astype(np.float32),
-                        shake_global=R[:, 3:5].astype(np.float32), shake_rows=F["rows"], shake_cols=F["cols"],
-                        light_level=R[:, 5].astype(np.float32), person_share=R[:, 6].astype(np.float32),
-                        ref_weight_B=R[:, 7].astype(np.float32), meta=np.array(json.dumps(meta)))
-    os.replace(tmp, out)
-    with open(os.path.splitext(out)[0] + ".json", "w") as fh:
-        json.dump(meta, fh, indent=1)
-    log(f"    -> {out} ({os.path.getsize(out) / 1e9:.2f} GB), noise {noise[0]:.4f}/{noise[1]:.4f} px, "
-        f"{time.time() - t_all:.0f} s")
+    small = dict(t=R[:, 1], frame_index=R[:, 0].astype(np.int64), usable=usable,
+                 scale_to_native=np.int32(s), native_size=np.array([W, H], np.int32),
+                 ref_frames=np.array([infoA["frames"], infoB["frames"]], np.int64),
+                 ref_t=np.array([infoA["t_ref_clock_s"], infoB["t_ref_clock_s"]]),
+                 noise_px=noise.astype(np.float32), noise_px_frame=R[:, 8:10].astype(np.float32),
+                 shake_global=R[:, 3:5].astype(np.float32), shake_rows=np.asarray(F["rows"]), shake_cols=np.asarray(F["cols"]),
+                 light_level=R[:, 5].astype(np.float32), person_share=R[:, 6].astype(np.float32),
+                 ref_weight_B=R[:, 7].astype(np.float32))
+    if p.get("store", "npz") == "b2":
+        write_b2(out, F, small, meta, log)
+    else:
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tmp = out + ".part.npz"
+        np.savez_compressed(tmp, dx=F["dx"], dy=F["dy"], valid=F["valid"], confidence=F["conf"], **small,
+                            meta=np.array(json.dumps(meta)))
+        os.replace(tmp, out)
+        with open(os.path.splitext(out)[0] + ".json", "w") as fh:
+            json.dump(meta, fh, indent=1)
+    size = os.path.getsize(out) if os.path.isfile(out) else sum(
+        os.path.getsize(os.path.join(out, f)) for f in os.listdir(out))
+    log(f"    -> {out} ({size / 1e9:.2f} GB), noise {noise[0]:.4f}/{noise[1]:.4f} px, {time.time() - t_all:.0f} s")
     return out
