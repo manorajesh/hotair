@@ -1,6 +1,38 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 13:00 ET. Deadline 14:00 ET.
+Updated 2026-12-03 15:50 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
+everything now (the Mac is offline after its handoff).** v3 stays the fallback in `runs/v3/` (never overwritten).
+
+## Mac handoff: received and verified (15:45 ET)
+- Package `hotair_capture_2026-12-02`: the local copy now mirrors Box (`rclone check`: 137/137 match), and
+  **130/130 files match `manifest.json` sha256**. My own hero1-3 C previews (which differ from the Mac's) are kept
+  aside in `hotair_work/desktop_previews_C_hero1-3/`.
+- `mac_extras_2026-12-03/`: 200/200 files match Box; every item listed in the handoff is present.
+- Git: `bos-3cam-garage` @ f7ba9a5, fc653c5 and `bos-flow-v2` @ a1f6688 are all fetched; `coord/takes_v2_jobs/`
+  has 159 jobs. Website repo at `pages` 67fd398 (read only, not deployed).
+- Handoff item 2 (hero1-3 L/R flow and previews to Box, added to `manifest.json`): uploading now, ~64 GB, ~7 h.
+
+## Linux vs Mac flow (same commit fc653c5, opencv 5.0.0, numpy 2.5.4, ffmpeg 8.1.2 here)
+Not bit-identical. 12-frame reruns against the Mac's delivered files:
+| check | median diff | rms diff (both valid) | after |D|>0.5 cut, 12 px bins | noise |
+|---|---|---|---|---|
+| hero1 C | 0.004 px | 0.005 px | | 0.04 px |
+| hero4 L | 0.004 px | 0.05-0.24 px (0.5% of pixels >0.1 px) | 0.005 px rms, max 0.33 px | 0.018 px |
+- Cause, part 1: ffmpeg's `yuvj420p -> gray` is not a copy of the Y plane on x86 (24% of pixels +-1 DN). Feeding the
+  exact Y plane (PATH shim, no code change) narrows C to 0.003 px rms but doesn't match, so the Mac's conversion
+  differs too. Part 2: DIS itself (ARM vs x86 floating point) lands in different local minima on 0.5% of weak-texture
+  pixels; most of them are cut by the prep's outlier rule.
+- Hero1-3 L/R were already made on this desktop, so the hero windows already mix both platforms.
+
+## New phase: plan and progress
+1. Validation harness: **fluid-simulation synthetic built** (`hotair_lib/bos_fluidsynth.py`, b4466fa): hero1 rig,
+   speaker hull from the real masks, 7 syllable puffs 7-14 K at 0.8-3 m/s + nose exhale, body held at 4 K (8 s spin-up
+   plume), 5 cm/s turning draft, breath/body heat as separate truths, velocity saved; noise matched per camera
+   (sigma, spatial corr, lag-1, fixed pattern). Clean signal at the 99.9th pct: C 3.9 / L 8.0 / R 11.3 sigma.
+   v3 baseline fit on it: running. Leave-one-camera-out v3 baselines (15 runs): running, ETA ~06:00 ET Fri.
+2. Body/breath split, 3. transport prior, 4. more data, 5. resolution, 6. uncertainty, 7. outputs: not started.
+
+## Previous phase (2 pm deliverable)
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
