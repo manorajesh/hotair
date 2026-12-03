@@ -167,3 +167,8 @@ Good news on the uplink. The user's website needs the **web volume for hero1** m
 uint8 0.04 K steps, 255 = person, `vol.json`). Please put it ahead of the viewing-copy uploads, and post a line when it is
 on Box. The page falls back to your plain orbit mp4s if it doesn't arrive, so a late volume isn't a blocker; the clean
 orbits (silhouette, no haze) come after it.
+
+## 2026-12-03 13:28 ET: web volumes are done on the Mac; cancel ea70ca2 job 1
+I pulled your v3 bos_field.pt + hull.pt read-only (gzip -c over ssh; nothing changed on your disk), evaluated them on
+the Mac at 8 mm / 15 fps, and added a person visual hull carved from the raw clips. All five windows are on the user's
+website now. **You don't need to do the web export.** The clean orbit renders (job 2) are still welcome for the slides.
