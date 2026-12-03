@@ -58,9 +58,9 @@ DEFAULTS = dict(
     # transport prior: a velocity field u(x, t) (K-Planes, 3 outputs, m/s) and, at random collocation points, the
     # residual r = dT/dt + u.grad T - kappa lap T (finite differences). Heat that vanishes unexplained (r < 0) costs
     # r^2; heat that appears (r > 0: sources, the mouth and the body) costs transport_src * |r| (sparse sources).
-    transport=0.0, transport_src=0.05, transport_kappa=2e-4, transport_pts=16384, transport_r0=50.0,
+    transport=0.0, transport_src=0.05, transport_kappa=2e-4, transport_pts=16384, transport_r0=20.0,
     transport_fd_mm=6.0, vel_vox_mm=[96, 48, 24], vel_time_fraction=[0.03, 0.06, 0.12], vel_channels=8,
-    vel_lr=5e-3, vel_div=1.0, vel_smooth=1e-3, vel_l2=1e-3,
+    vel_lr=2e-2, vel_div=1.0, vel_smooth=1e-3, vel_l2=1e-3, vel_init_std=0.05,
 )
 
 
@@ -612,8 +612,15 @@ def transport_residual(model, vel, rig, s, n, gen, device):
     import torch
     size = (rig.hi - rig.lo).float()                                  # (3,) metres
     T_s = float(rig.t1 - rig.t0)
-    x = torch.rand(n, 3, device=device, generator=gen) * 1.9 - 0.95
-    t = torch.rand(n, device=device, generator=gen) * 1.9 - 0.95
+    # warm-weighted points: most of the box is ~0 K, where the residual is trivially 0; draw 4x candidates and keep
+    # points with probability ~ (dT + 5% of the mean warm dT)
+    xc = torch.rand(4 * n, 3, device=device, generator=gen) * 1.9 - 0.95
+    tc = torch.rand(4 * n, device=device, generator=gen) * 1.9 - 0.95
+    with torch.no_grad():
+        Tc = model(xc, tc).clamp(min=0)
+        pw = Tc + 0.05 * Tc[Tc > 0.1].mean().nan_to_num(1.0) + 1e-4
+        pick = torch.multinomial(pw, n, replacement=False, generator=gen)
+    x, t = xc[pick], tc[pick]
     hx = 2 * (s["transport_fd_mm"] / 1000) / size                     # (3,) normalised step per axis
     ht = 2 * (1 / 30.0) / T_s                                         # ~one frame
     pts, tts = [x], [t]
@@ -699,6 +706,7 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
     vel = None
     if s["transport"] > 0:
         vel = build_model(velocity_spec(prep, s)).to(device)
+        torch.nn.init.normal_(vel.mlp[-1].weight, std=float(s["vel_init_std"]))
         if s.get("init_from") and ck0.get("vel_state") is not None:
             vel.load_state_dict(ck0["vel_state"])
         if world > 1:
