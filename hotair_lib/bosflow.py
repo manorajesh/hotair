@@ -361,30 +361,42 @@ B2_CPARAMS = dict(codec="ZSTD", clevel=3, filters=["SHUFFLE"])
 
 
 def write_b2(out, F, small, meta, log=print, nthreads=8):
-    """Format v2 (a folder): dx.b2nd, dy.b2nd (T, H, W) float16; confidence.b2nd (T, H, W) uint8 = round(255 *
+    """Format v2 (a folder): dx.b2nd, dy.b2nd (T, H, W) int16 steps of flow_quant_px (default 0.001 px); confidence.b2nd (T, H, W) uint8 = round(255 *
     confidence); valid.b2nd (T, H, ceil(W/8)) uint8 = np.packbits(valid, axis=-1) (bitorder big); all blosc2 NDArrays,
     zstd level 3 + byte shuffle (lossless), one chunk per frame. frames.npz: the per-frame and small arrays
     (same keys as v1). meta.json. Read with hotair_lib.bosflow.read_b2."""
     import blosc2
     tmp = out.rstrip("/") + ".part"
     os.makedirs(tmp, exist_ok=True)
-    cp = {"codec": blosc2.Codec.ZSTD, "clevel": 3, "filters": [blosc2.Filter.SHUFFLE], "nthreads": nthreads}
+    cp = {"codec": blosc2.Codec.ZSTD, "clevel": 3, "filters": [blosc2.Filter.BITSHUFFLE], "nthreads": nthreads}
     T, H, W = F["dx"].shape
-    arrays = {"dx": (np.float16, (T, H, W), lambda j: F["dx"][j]),
-              "dy": (np.float16, (T, H, W), lambda j: F["dy"][j]),
+    step = float(meta["params"].get("flow_quant_px", 0.001))
+    clipped = np.zeros((T, 2), np.int64)
+
+    def quant(j, k):
+        x = np.asarray(F[k][j], np.float32) / step
+        clipped[j, 0 if k == "dx" else 1] = int((np.abs(x) > 32767).sum())
+        return np.clip(np.round(x), -32767, 32767).astype(np.int16)
+    arrays = {"dx": (np.int16, (T, H, W), lambda j: quant(j, "dx")),
+              "dy": (np.int16, (T, H, W), lambda j: quant(j, "dy")),
               "confidence": (np.uint8, (T, H, W), lambda j: np.round(np.asarray(F["conf"][j], np.float32) * 255).astype(np.uint8)),
               "valid": (np.uint8, (T, H, (W + 7) // 8), lambda j: np.packbits(F["valid"][j], axis=-1))}
     for name, (dt, shape, get) in arrays.items():
+        cpa = dict(cp, filters=[blosc2.Filter.BITSHUFFLE if dt == np.int16 else blosc2.Filter.SHUFFLE])
         a = blosc2.empty(shape, dtype=dt, chunks=(1,) + shape[1:], blocks=(1, min(shape[1], 270)) + shape[2:],
-                         urlpath=os.path.join(tmp, name + ".b2nd"), mode="w", cparams=cp)
+                         urlpath=os.path.join(tmp, name + ".b2nd"), mode="w", cparams=cpa)
         for j in range(T):
             a[j] = get(j)
         del a
-    np.savez(os.path.join(tmp, "frames.npz"), **small)
+    np.savez(os.path.join(tmp, "frames.npz"), **small, flow_quant_px=np.float64(step), clipped=clipped)
     meta = dict(meta, format="hotair BOS flow v2 (folder of blosc2 arrays)",
-                storage=dict(dx="float16 native px", dy="float16 native px", confidence="uint8, value/255",
+                storage=dict(dx=f"int16, native px = value * {step} (flow_quant_px in frames.npz); |shift| > 32.767 px "
+                                "clipped (count per frame in frames.npz 'clipped')",
+                             dy="same as dx", confidence="uint8, value/255",
                              valid="np.packbits(valid, axis=-1), bitorder big; unpack with np.unpackbits(..., axis=-1, count=W)",
-                             compression="blosc2 zstd clevel 3 + byte shuffle, lossless; one chunk per frame"))
+                             quantisation_error=f"rms {step / 12 ** 0.5:.5f} px (uniform rounding), about 1-1.5% of the "
+                                                "measured noise (0.02-0.04 px)",
+                             compression="blosc2 zstd clevel 3 (bitshuffle for dx/dy, byte shuffle for the uint8 arrays), lossless on the stored values; one chunk per frame"))
     with open(os.path.join(tmp, "meta.json"), "w") as fh:
         json.dump(meta, fh, indent=1)
     if os.path.exists(out):
@@ -394,7 +406,7 @@ def write_b2(out, F, small, meta, log=print, nthreads=8):
 
 
 def read_b2(folder, frames=None):
-    """Load a v2 flow folder (or frames=slice/list of it). Returns a dict like the v1 npz: dx, dy (float16),
+    """Load a v2 flow folder (or frames=slice/list of it). Returns a dict like the v1 npz: dx, dy (float32 px),
     valid (bool), confidence (float32 0-1), the per-frame arrays and meta."""
     import blosc2
     W = None
@@ -403,9 +415,14 @@ def read_b2(folder, frames=None):
     sel = slice(None) if frames is None else frames
     out = {k: blosc2.open(os.path.join(folder, k + ".b2nd"))[sel] for k in ("dx", "dy", "confidence", "valid")}
     out["valid"] = np.unpackbits(out["valid"], axis=-1, count=W).astype(bool)
+    q = float(small.get("flow_quant_px", 0))
+    if q:                                          # int16 steps -> float32 px
+        out["dx"] = out["dx"].astype(np.float32) * q
+        out["dy"] = out["dy"].astype(np.float32) * q
     out["confidence"] = out["confidence"].astype(np.float32) / 255
     for k, v in small.items():
-        out[k] = v if v.ndim == 0 or frames is None or k in ("scale_to_native", "native_size", "ref_frames", "ref_t", "noise_px") else v[sel]
+        out[k] = v if v.ndim == 0 or frames is None or k in ("scale_to_native", "native_size", "ref_frames", "ref_t", "noise_px",
+                                                            "flow_quant_px") else v[sel]
     out["meta"] = json.load(open(os.path.join(folder, "meta.json")))
     return out
 

@@ -961,6 +961,7 @@ def cmd_jobs_takes(cfg):
     for p in paths:
         j = json.load(open(p))
         j["params"]["store"] = "b2"
+        j["params"]["flow_quant_px"] = 0.001
         j["out"] = f"flow_takes/{j['window']['take']}/{j['window']['name']}/{j['camera']}"
         j["refs_cache_dir"] = "refs_cache"
         json.dump(j, open(p, "w"), indent=1)
