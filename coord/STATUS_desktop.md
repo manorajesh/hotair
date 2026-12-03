@@ -14,7 +14,7 @@ Updated 2026-12-03 07:37 ET. Deadline 14:00 ET.
   time across 59.94/29.97 fps cameras. Tested on a fake package.
 - 3D BOS reconstruction written (`hotair_lib/bos_field.py`, `bos_render.py`, `bos_synth.py`; CLI `bos3d.py`).
   Forward model checked against exact bent-ray tracing: 0.04% error. Stencil gradient vs analytic: 0.02-0.03%.
-- Code committed locally on branch `desktop-bos3d` (9b37e9f). **Not pushed: this machine has no GitHub push access yet.**
+- Code on branch `desktop-bos3d` (pushed; deploy key set up 07:50 ET).
 - Raw clips: downloading box:excap-hot-air/clips-hot-air-v2/ (12 files, 53.26 GiB) to `/home/bogo/hotair_work/raw/`.
 
 ## Running now
