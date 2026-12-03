@@ -1,0 +1,61 @@
+{
+ "clips_dir": "/Users/mano/Downloads/clips-hot-air-v2",
+ "anchor": "C",
+ "cameras": {
+  "L": {
+   "model": "EOS R6 Mark II",
+   "lens_mm": 105,
+   "board": "R",
+   "calib": [
+    "L_calib.MP4"
+   ],
+   "takes": [
+    "L_takes.MP4"
+   ],
+   "sensor_width_mm": 35.9
+  },
+  "C": {
+   "model": "EOS R50",
+   "lens_mm": 210,
+   "board": "C",
+   "calib": [
+    "C_calib.MP4"
+   ],
+   "takes": [
+    "C_takes_slice1.MP4",
+    "C_takes_slice2.MP4",
+    "C_takes_slice3.MP4"
+   ],
+   "sensor_width_mm": 22.3
+  },
+  "R": {
+   "model": "EOS R6 Mark II",
+   "lens_mm": 105,
+   "board": "L",
+   "calib": [
+    "R_calib.MP4"
+   ],
+   "takes": [
+    "R_takes_slice1.MP4",
+    "R_takes_slice2.MP4",
+    "R_takes_slice3.MP4",
+    "R_takes_slice4.MP4",
+    "R_takes_slice5.MP4"
+   ],
+   "sensor_width_mm": 35.9
+  }
+ },
+ "charuco": {
+  "squares_x": 8,
+  "squares_y": 5,
+  "square_mm": 28.36,
+  "marker_ratio": 0.75,
+  "dictionary": "DICT_5X5_100"
+ },
+ "out": "/Users/mano/code/hotair/local/garage/out",
+ "calibration": {
+  "detect_rate": 10,
+  "still_px": 1.0,
+  "screen_to_board_mm": 6
+ }
+}
