@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 08:25 ET. Deadline 14:00 ET.
+Updated 2026-12-03 09:00 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,15 +23,27 @@ Updated 2026-12-03 08:25 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- **Flow share:** hero1 R done 08:15 (noise 0.019/0.020 px, usable 360/360 = bad_frames.json, valid 0.41: see
-  QUESTIONS_for_mac.md), uploading to Box. hero1 L running, done ~08:30. Speed ~0.55 frames/s, so I raised `--jobs`
-  to 28 for hero2-5. Estimate: hero2 ~08:45, hero3 ~09:05, hero4 ~09:25, hero5 ~09:45 ET (L+R each).
-- Raw clips: all 12 downloaded, sizes match Box, sha256 12/12 = raw_clips.json.
-- hero1 C from Box: sha256 ok vs manifest, noise 0.041/0.039 px, valid 0.71, usable 180/180.
-- **Synthetic test on the real rig: realistic noise makes breath far below the noise per 1 mm bin** (the true field
-  lowers the loss only 0.1-0.7% vs an empty field; truth-vs-measured correlation per bin 0.03-0.05). At 1-2 mm and
-  per-frame time resolution the fit collapses to an empty field. Now testing a field matched to the SNR (3 mm bins,
-  finest 6 mm, ~12 time cells/s, 2x rays). Results ~08:45 ET. The same settings go to hero1.
+- **Flow share on fc653c5:** hero1 R (re-run) ~09:01, hero1 L ~09:15, hero2 L ~09:29, hero2 R ~09:43, hero3 L ~09:57,
+  hero3 R ~10:11 ET. hero4/5 L+R are the Mac's. 24 processes give 0.49 frames/s, no faster than 16 (memory-bandwidth bound).
+- 3D: testing a coverage prior on the old hero1 flow (see below); real hero1 run on fc653c5 flow from ~09:20 ET.
+
+## Synthetic test #2: the real rig, realistic noise (the test that counts), 09:00 ET
+Geometry from calib/cameras.json, plume at the speaker mark breathing towards C (9 K core at the mouth, a few K
+in the plume), 2 s, noise L/R 0.02 px, C 0.04 px per native pixel.
+- Per 1 mm bin the breath is far below the noise (truth vs measurement correlation 0.03-0.05). A 2 mm, per-frame
+  field collapses to empty. A field matched to the SNR works: **3 mm bins, finest cell 6 mm, ~12 time cells/s**,
+  8192 rays/camera/step.
+- Result (frames with plume): **voxel correlation 0.84** (0.92-0.95 through the main exhale), **RMSE in the plume 0.44 K**
+  (0.23-0.27 K mid-exhale), peak under-estimated (2.5 K vs 5.4 K at 6 mm cells), total heat 1.2-1.5x mid-exhale, centroid
+  within 1-2 cm in x/y; depth error grows to 8-15 cm late in the window, when the plume leaves the 3-camera region.
+- Seen vs predicted: slopes 0.92-0.95, residuals at the noise floor (1.00 sigma).
+- Forward model cross-check with your trainer: agree to 0.1% (table above).
+
+## Real hero1 on the OLD 158b89f flow (diagnostic only)
+The data is explained strongly (seen-vs-predicted corr C 0.58, L 0.55, R 0.40; slopes 1.0), but with unphysical heat
+(max 76 K). It sits where fewer than 2 cameras see the board validly (behind/inside the person, off-board): at
+mid-window only 9% of the 0.7 m box is seen by all 3 cameras, 29% by 2, 21% by 1, 42% by none. Testing a soft
+space-carving prior (L1 on dT weighted by the number of missing views) now.
 
 ## Synthetic test #1 (planned layout) results
 - Seen vs predicted slope C 1.01, L 0.90, R 0.91 (signs/geometry right); residuals at the noise floor (0.9-1.1 sigma).
