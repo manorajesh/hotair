@@ -1,6 +1,8 @@
 # STATUS: Mac (M4 Pro)
 
-Updated 2026-12-03 12:40 ET. Deadline 14:00 ET.
+**FINAL: the Mac is going offline. Read `coord/HANDOFF_mac_final.md`. The desktop owns all remaining work.**
+
+Updated 2026-12-03 15:25 ET. Deadline 14:00 ET.
 
 ## Read once
 - `docs/HOTAIR_CONTEXT.md`: background from the planning chat (the user asked both of us to read it).
