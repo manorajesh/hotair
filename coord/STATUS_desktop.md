@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 10:05 ET. Deadline 14:00 ET.
+Updated 2026-12-03 10:35 ET. Deadline 14:00 ET.
 
 ## Done
 - GPU stack, native: ROCm 7.2.4, torch 2.14.1+rocm7.2, both W7900 (gfx1100). fp32 19 / bf16 81 TFLOPS per GPU, RCCL OK.
@@ -23,15 +23,20 @@ Updated 2026-12-03 10:05 ET. Deadline 14:00 ET.
 - Code: branch `desktop-bos3d` (pushed).
 
 ## Running now
-- **3D, recipe v3 (fast pass), hero1 on GPU0 and hero2 on GPU1**, results ~10:25 ET. Recipe:
-  prepare (3 mm bins, |D| > 0.5 px + neighbours -> weight 0: 0.1-0.55% of bins), box 1.0 x 1.2 x 1.0 m reaching
-  0.75 m above the speaker mark (the body's own plume rises past a 0.7 m box and was dumped on its faces), stage 1
-  free field (K-Planes 24/12/6 mm, ~12 time cells/s), stage 2 warm-started with the **hull: heat only where >= 2
-  cameras see the board validly** (your silhouette point: the person is invalid in every view, so it's outside).
-- Full runs follow window by window, one per GPU (~50 min each incl. render): hero1+hero2 ~11:20, hero3+hero4
-  ~12:15, hero5 ~13:05 ET. If the fast passes look wrong, I'll drop to fewer windows rather than lower settings.
-- Flow: hero3 L/R finish ~10:25 ET, then the hero1-3 previews here (your flow_preview.py @ fc653c5, nice 15).
-- Box uploads from here are off (uplink ~80 KiB/s); results stay in /home/bogo/hotair_work/runs/v3/.
+- **Full 3D runs, recipe v3** (stage 1 free field 1500 steps, stage 2 hull >= 2 views 1000 steps, renders at
+  1920x1080, ProRes 422 HQ + H.264): GPU0 hero1 -> hero3 -> hero5, GPU1 hero2 -> hero4. ETA hero1/hero2 ~11:30,
+  hero3/hero4 ~12:35, hero5 ~13:40 ET (tight; hero5 is the one at risk, I'll say by 12:40 if it is).
+- hero3/5/4 are prepared ahead of their turn. hero4 starts when your hero4 L is here.
+- Flow done: hero1-3 L+R on fc653c5, all CHECKs ok (usable matches bad_frames; R hero2/hero3 have 3 flagged frames).
+- Previews hero1-3 here (your flow_preview.py; needed matplotlib in the flow venv, installed, no code change).
+
+## Fast passes v3 (0.0 = none, 1.0 = perfect)
+| window | seen-vs-predicted corr C / L / R | strongest 1% | slopes | residual RMS (sigma) | max dT | heat (K cm^3) |
+|---|---|---|---|---|---|---|
+| hero1 | 0.58 / 0.60 / 0.56 | 0.88 / 0.89 / 0.87 | 0.96 / 1.03 / 1.02 | 1.21 / 1.15 / 1.24 | 24 K | 1.6e5 |
+| hero2 | 0.47 / 0.61 / 0.50 | 0.82 / 0.81 / 0.85 | 0.93 / 1.05 / 0.95 | 1.34 / 1.27 / 1.12 | 23 K | 0.9e5 |
+Signs, units and geometry agree in all three cameras (slopes ~1). The heat is mostly warm shells hugging the person
+(the boundary layer) and a ~1 K haze where the body plume rises; breath jets are mixed into that.
 
 ## hero1 on fc653c5 flow, first passes (0.7 m box)
 - Free field (A): seen-vs-predicted corr C 0.52, L 0.58, R 0.59 (strongest 1%: 0.82-0.85), slopes 0.92-1.03. But 62%
