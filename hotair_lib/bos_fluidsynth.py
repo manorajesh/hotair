@@ -457,13 +457,19 @@ def evaluate(run_dir, truth_path, out_json=None, device="cuda:0", log=print, bre
                 cr = np.array([(g * ex).sum() / ex.sum() for g in (X, Y, Z)])
                 r["breath_centroid_err_cm"] = ((cr - ct) * 100).tolist()
                 r["breath_peak_ratio"] = float(rec[bm].max() / max(float(tt[bm].max()), 1e-6))
+                # co-located (the peak ratio above takes the max anywhere in the breath region, so a hot spot at the
+                # face scores like a resolved breath): mean reconstruction over the true breath region / true mean there,
+                # and the correlation within 6 cm of the breath
+                r["breath_mean_ratio"] = float(rec[bm].mean() / max(float(tt[bm].mean()), 1e-6))
+                nb = near & air
+                r["breath_corr"] = float(np.corrcoef(rec[nb], tt[nb])[0, 1])
                 r["breath_rmse"] = float(np.sqrt(((rec - tt)[bm] ** 2).mean()))
         rows.append(r)
     def agg(key):
         v = [r[key] for r in rows if key in r and np.all(np.isfinite(r[key]))]
         return (np.mean(np.abs(np.asarray(v)), 0).tolist() if key.endswith("err_cm") else float(np.mean(v))) if v else None
     summ = {k: agg(k) for k in ("rmse_box", "rmse_warm", "bias_hot", "heat_ratio", "corr", "breath_centroid_err_cm",
-                                "breath_peak_ratio", "breath_rmse")}
+                                "breath_peak_ratio", "breath_rmse", "breath_mean_ratio", "breath_corr")}
     log("  synthetic eval: " + ", ".join(f"{k} {np.round(v, 3).tolist() if isinstance(v, list) else round(v, 3)}"
                                          for k, v in summ.items() if v is not None))
     json.dump(dict(summary=summ, frames=rows), open(out_json or os.path.join(run_dir, "synthetic_eval.json"), "w"), indent=1)
