@@ -61,6 +61,23 @@ Best so far: corr 0.431 vs control 0.306 (+41%), box rmse 0.43 vs 0.49, heat 1.1
 **Real-data proof started:** SL (sl_d settings) on hero1, first 3 s (`runs/sl_loo/hero1_3s`, cropped prep + restats),
 trained on L+R, init from the LOO no_C v3 field; scored on held-out C (v3 held-out C: -0.01).
 
+**Breath peak ratio was misleading** (max of the reconstruction anywhere in the breath region: v3 scores 0.73 from a
+hot spot at the face; at the true breath peak v3 has 0.1-0.3 K vs SL 0.4-0.9 K, truth ~3 K in a 6.6 cm cube). New
+co-located metrics (eval of all runs, commit after 78e7113):
+| run | 3D corr | breath mean ratio | breath corr (within 6 cm) |
+|---|---|---|---|
+| v3 control | 0.303 | 0.44 | 0.17 |
+| penalty transport w3 | 0.306 | 0.44 | 0.17 |
+| SL plain | 0.350 | 0.41 | 0.39 |
+| SL MacCormack, s2 init | 0.389 | 0.40 | **0.39** |
+| SL MacCormack + decay 0.5/s | **0.431** | 0.35 | 0.28 |
+| SL MacCormack, sources 8 mm / 15/s | 0.388 | 0.40 | 0.37 |
+SL more than doubles the breath-shape correlation (0.17 -> 0.39) at the same breath heat; finer sources don't help.
+
+**Real-data LOO of SL (hero1 first 3 s, held-out C): 0.025** (0.74/0.77 on L/R vs v3-LOO 0.65/0.61). No held-out
+skill on real data. Calibrating the test: v3 on the synthetic held-out C scores 0.08 with 3D corr 0.22, so the
+held-out image metric may be too insensitive. Running SL leave-C-out on the synthetic (`runs/sl_loo/synth/no_C`).
+
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
 0.075 m/s. **The residual recovers velocity; symmetric wins.** Running: joint fits with src 1.0 at weights 10 and 40.
