@@ -61,6 +61,7 @@ DEFAULTS = dict(
     transport=0.0, transport_src=0.05, transport_kappa=2e-4, transport_pts=16384, transport_r0=20.0,
     transport_fd_mm=6.0, vel_vox_mm=[96, 48, 24], vel_time_fraction=[0.03, 0.06, 0.12], vel_channels=8,
     vel_lr=2e-2, vel_div=1.0, vel_smooth=1e-3, vel_l2=1e-3, vel_init_std=0.05,
+    transport_u_first=0,             # steps in which the residual trains only u (dT held), before the joint fit
 )
 
 
@@ -606,7 +607,7 @@ def velocity_spec(prep, s):
                 warm_only=False, out=3)
 
 
-def transport_residual(model, vel, rig, s, n, gen, device):
+def transport_residual(model, vel, rig, s, n, gen, device, freeze_T=False):
     """Advection-diffusion residual at n random points of the box and window (finite differences on the field).
     Returns (loss, stats dict). Coordinates are normalised: x in [-1, 1] over the box, t in [-1, 1] over the window."""
     import torch
@@ -628,7 +629,11 @@ def transport_residual(model, vel, rig, s, n, gen, device):
         e = torch.zeros(3, device=device); e[i] = 1
         pts += [x + e * hx[i], x - e * hx[i]]; tts += [t, t]
     pts += [x, x]; tts += [t + ht, t - ht]
-    T = model(torch.cat(pts), torch.cat(tts)).view(9, n)
+    if freeze_T:                     # only the velocity learns from the residual (the field is a constant here)
+        with torch.no_grad():
+            T = model(torch.cat(pts), torch.cat(tts)).view(9, n)
+    else:
+        T = model(torch.cat(pts), torch.cat(tts)).view(9, n)
     T0 = T[0]
     grad = torch.stack([(T[1 + 2 * i] - T[2 + 2 * i]) / (2 * s["transport_fd_mm"] / 1000) for i in range(3)], -1)   # K/m
     lap = sum((T[1 + 2 * i] + T[2 + 2 * i] - 2 * T0) for i in range(3)) / (s["transport_fd_mm"] / 1000) ** 2
@@ -771,7 +776,8 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         total = loss_data + s["l1"] * sp + s["smooth_space"] * rsp + s["tv_space"] * rtv + s["smooth_time"] * rtm + l1 + cov_term
         tst = None
         if vel is not None:
-            ltr, lvel, tst = transport_residual(model, vel, rig, s, int(s["transport_pts"]), gen, device)
+            ltr, lvel, tst = transport_residual(model, vel, rig, s, int(s["transport_pts"]), gen, device,
+                                               freeze_T=step < int(s["transport_u_first"]))
             total = total + s["transport"] * ltr + lvel
         opt.zero_grad(set_to_none=True)
         total.backward()
