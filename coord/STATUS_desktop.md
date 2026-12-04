@@ -63,11 +63,26 @@ symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; as
 The image fit matches the real data's (0.65 / 0.61 / 0.63), so the synthetic is about as hard as reality, yet the 3D
 field correlates only 0.30 with the truth: **v3 fits the images but most 3D detail is wrong.**
 
-**Leave-one-camera-out, real data, hero1** (fit on 2 cameras, predict the 3rd; v3 recipe):
-| held out | corr (all) | strongest 1% | slope | residual (sigma) | training cams fit |
-|---|---|---|---|---|---|
-| C | -0.01 | -0.05 | -0.01 | 1.91 | L 0.65, R 0.61 |
-| L | 0.03 | 0.00 | 0.04 | 1.65 | |
+**Leave-one-camera-out, real data, all 5 windows x 3 held-out cameras** (fit on 2, predict the 3rd; v3 recipe; `runs/loo_v3`, d56a325; hero3 no_L s2 rerun at 78e7113 after an OOM I caused):
+| window | held out | corr (all) | strongest 1% | slope | corr without affine | training cams fit |
+|---|---|---|---|---|---|---|
+| hero1 | C | -0.008 | -0.051 | -0.01 | -0.025 | L 0.649 R 0.614 |
+| hero1 | L | 0.025 | 0.002 | 0.04 | 0.014 | C 0.679 R 0.623 |
+| hero1 | R | 0.046 | 0.070 | 0.10 | 0.024 | C 0.666 L 0.659 |
+| hero2 | C | 0.021 | 0.043 | 0.03 | -0.006 | L 0.606 R 0.525 |
+| hero2 | L | 0.017 | -0.094 | 0.03 | -0.008 | C 0.638 R 0.594 |
+| hero2 | R | 0.036 | 0.076 | 0.08 | 0.009 | C 0.560 L 0.612 |
+| hero3 | C | 0.011 | -0.047 | 0.01 | 0.003 | L 0.672 R 0.650 |
+| hero3 | L | 0.032 | -0.109 | 0.05 | -0.038 | C 0.647 R 0.691 |
+| hero3 | R | 0.010 | 0.012 | 0.03 | -0.018 | C 0.600 L 0.680 |
+| hero4 | C | 0.027 | 0.058 | 0.04 | 0.005 | L 0.682 R 0.536 |
+| hero4 | L | 0.012 | -0.025 | 0.02 | -0.004 | C 0.709 R 0.642 |
+| hero4 | R | 0.039 | 0.249 | 0.09 | 0.025 | C 0.591 L 0.674 |
+| hero5 | C | 0.039 | 0.157 | 0.06 | 0.026 | L 0.614 R 0.545 |
+| hero5 | L | 0.032 | 0.037 | 0.06 | 0.008 | C 0.681 R 0.600 |
+| hero5 | R | 0.033 | 0.144 | 0.08 | 0.014 | C 0.587 L 0.607 |
+| **mean** | | **0.025** | 0.035 | 0.047 | 0.002 | 0.62-0.71 / 0.53-0.69 |
+All 15: held-out corr 0.00-0.05 (max 0.046), slope <= 0.10: the v3 model has no skill on an unseen view in any window or for any camera.
 - Not a scoring bug: the same prediction function on the full v3 model gives 0.64 for C; the no-C model's C
   prediction is uncorrelated with v3's (-0.01) although their 3D fields correlate 0.50 (0.58 time-averaged).
 - No skill at coarse scales either: with 24 mm spatial blur and/or full-window averaging, held-out corr <= 0.1
