@@ -835,6 +835,9 @@ def train(prep_path, cfg, outdir, gpus=None, log_path=None):
 def load(outdir, prep, device="cuda:0"):
     import torch
     ck = torch.load(os.path.join(outdir, "bos_field.pt"), map_location=device, weights_only=False)
+    if ck.get("kind") == "sl":                      # semi-Lagrangian transport model (bos_sl)
+        from .bos_sl import load_sl
+        return load_sl(ck, device), ck
     model = build_model(ck["spec"]).to(device)
     model.load_state_dict(ck["state"])
     hp = os.path.join(outdir, "hull.pt")
