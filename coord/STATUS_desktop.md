@@ -76,7 +76,23 @@ SL more than doubles the breath-shape correlation (0.17 -> 0.39) at the same bre
 
 **Real-data LOO of SL (hero1 first 3 s, held-out C): 0.025** (0.74/0.77 on L/R vs v3-LOO 0.65/0.61). No held-out
 skill on real data. Calibrating the test: v3 on the synthetic held-out C scores 0.08 with 3D corr 0.22, so the
-held-out image metric may be too insensitive. Running SL leave-C-out on the synthetic (`runs/sl_loo/synth/no_C`).
+held-out image metric may be too insensitive. SL leave-C-out on the synthetic (`runs/sl_loo/synth/no_C`):
+
+| leave C out | held-out C corr (all / strongest 1%) | 3D corr | breath corr |
+|---|---|---|---|
+| v3, synthetic | 0.080 / 0.093 | 0.219 | - |
+| **SL, synthetic** | **0.133 / 0.348** | **0.362** | 0.31 |
+| v3, real hero1 | -0.008 / -0.051 | ? | ? |
+| SL, real hero1 (first 3 s) | 0.025 / 0.028 | ? | ? |
+- The test can see the improvement (synthetic: 0.35 vs 0.09 on the strongest signal; SL on 2 cameras beats v3 on 3).
+- **On real data SL has no held-out skill.** So real cameras disagree in a way the synthetic doesn't model.
+- Not a small calibration/sync offset: shifting the held-out prediction by up to +-8 bins / +-4 frames never gets
+  above 0.01 on real (synthetic: 0.06-0.09 everywhere, smooth). Silhouette check (2-camera hull projected into the
+  3rd): C consistent at 0 shift (94% of its mask covered); L/R ~80%, best at 8-11 bins down, confounded by the box
+  cutting the torso. Inconclusive for a larger pose error.
+- Remaining explanations: (a) real air structure finer/faster than the 6 mm simulation (synthetic too easy), (b) a pose
+  or timing error that isn't a translation (rotation/scale, C's rolling shutter at 29.97p), (c) real noise not modelled.
+**By the acceptance rule (synthetic AND real LOO) SL is not proven; v3 stays the deliverable.**
 
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
