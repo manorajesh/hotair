@@ -19,7 +19,7 @@ import time
 import numpy as np
 
 SL_DEFAULTS = dict(
-    sl_vox_mm=8.0, sl_fps=30.0, sl_substeps=2,
+    sl_vox_mm=8.0, sl_fps=30.0, sl_substeps=2, sl_advect="sl", sl_decay=0.0,
     vel_mm=24.0, vel_tcells_per_s=6.0, src_mm=16.0, src_tcells_per_s=6.0,
     src_hull_dilate_m=0.04, src_floor_m=0.04,
     src_l1=1e-3, vel_smooth=1.0, vel_tsmooth=0.1, vel_div=1.0, vel_l2=1e-3, t0_l1=1e-3,
@@ -57,6 +57,11 @@ def sample4(S, xn, tn):
     return out * inside
 
 
+def torch_clamp(x, lo, hi):
+    import torch
+    return torch.minimum(torch.maximum(x, lo), hi)
+
+
 class SLField(__import__("torch").nn.Module):
     """Parameters (T_0, velocity grid, source grid) and the simulation; forward(xn, tn) samples the last simulation."""
 
@@ -84,6 +89,25 @@ class SLField(__import__("torch").nn.Module):
         a = f - i
         return G[i] if nt == 1 else G[i] * (1 - a) + G[i + 1] * a
 
+    def _advect(s, T, du, mode):
+        """T advected by the displacement du (normalised units, (X, Y, Z, 3)). 'sl': plain semi-Lagrangian (trilinear,
+        diffusive); 'mc': MacCormack (forward + backward pass error correction), clamped to the min/max of the
+        back-traced cell's neighbourhood, so no new extrema (much less numerical diffusion)."""
+        import torch.nn.functional as Fn
+
+        def samp(V, pos):
+            return Fn.grid_sample(V[None, None], pos[..., [2, 1, 0]][None], mode="bilinear", padding_mode="zeros",
+                                  align_corners=True)[0, 0]
+        pos = s.base - du
+        Tf = samp(T, pos)
+        if mode != "mc":
+            return Tf
+        Tb = samp(Tf, s.base + du)
+        Tc = Tf + 0.5 * (T - Tb)
+        mx = samp(Fn.max_pool3d(T[None, None], 3, 1, 1)[0, 0], pos)
+        mn = -samp(Fn.max_pool3d(-T[None, None], 3, 1, 1)[0, 0], pos)
+        return torch_clamp(Tc, mn, mx)
+
     def simulate(s):
         import torch
         import torch.nn.functional as Fn
@@ -99,9 +123,10 @@ class SLField(__import__("torch").nn.Module):
                 tk = (k + j / sp["substeps"]) / max(K - 1, 1)
                 u = s._interp_t(s.vel, tk)                          # (3, Xv, Yv, Zv) m/s
                 u = Fn.interpolate(u[None], size=n, mode="trilinear", align_corners=True)[0].permute(1, 2, 3, 0)
-                pos = s.base - u * dt * scale
-                T = Fn.grid_sample(T[None, None], pos[..., [2, 1, 0]][None], mode="bilinear", padding_mode="zeros",
-                                   align_corners=True)[0, 0]
+                du = u * dt * scale
+                T = s._advect(T, du, sp.get("advect", "sl"))
+                if sp.get("decay", 0.0):
+                    T = T * math.exp(-sp["decay"] * dt)
                 q = Fn.softplus(s._interp_t(s.src, tk), beta=10.0)  # K/s
                 q = Fn.interpolate(q[None, None], size=n, mode="trilinear", align_corners=True)[0, 0]
                 T = T + dt * q * s.mask
@@ -138,7 +163,8 @@ def sl_spec(prep, s):
     nsrc = [max(3, int(round(L * 1000 / s["src_mm"])) + 1) for L in size]
     return dict(kind="sl", size=size, n=n, n_vel=nv, n_src=nsrc, K=int(math.ceil(T_s * s["sl_fps"])) + 1,
                 fps=float(s["sl_fps"]) * (int(math.ceil(T_s * s["sl_fps"])) / max(T_s * s["sl_fps"], 1e-9)),
-                substeps=int(s["sl_substeps"]), vel_mm=float(s["vel_mm"]),
+                substeps=int(s["sl_substeps"]), vel_mm=float(s["vel_mm"]), advect=str(s["sl_advect"]),
+                decay=float(s["sl_decay"]),
                 nt_vel=max(2, int(round(T_s * s["vel_tcells_per_s"])) + 1),
                 nt_src=max(2, int(round(T_s * s["src_tcells_per_s"])) + 1))
 
