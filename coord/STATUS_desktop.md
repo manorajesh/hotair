@@ -56,6 +56,10 @@ smeared (trilinear re-sampling over ~180 steps) and heat piles up (no sink; haze
 MacCormack + s2 init fixes most of the excess heat (3.1 -> 1.28) and box rmse (now = control); corr 0.389 vs 0.306.
 Breath peak is still low (0.22 vs 0.73): not numerical diffusion, so likely the coarse sources (16 mm, 6 cells/s:
 a burst is ~0.1 s). Next: sources at 8 mm / 15 cells/s (sl_e); + decay 0.5/s (sl_d) running.
+| semi-Lagrangian, MacCormack, s2 init, **decay 0.5/s** (sl_d, 78e7113) | **0.431** | **0.43** / **1.24** | -1.53 K | 1.14 | 2.2 / 0.5 / 2.1 | 0.25 | **0.67 / 0.68 / 0.80** |
+Best so far: corr 0.431 vs control 0.306 (+41%), box rmse 0.43 vs 0.49, heat 1.14. Breath peak still 0.25.
+**Real-data proof started:** SL (sl_d settings) on hero1, first 3 s (`runs/sl_loo/hero1_3s`, cropped prep + restats),
+trained on L+R, init from the LOO no_C v3 field; scored on held-out C (v3 held-out C: -0.01).
 
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
