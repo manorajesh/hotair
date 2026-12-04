@@ -94,6 +94,17 @@ held-out image metric may be too insensitive. SL leave-C-out on the synthetic (`
   or timing error that isn't a translation (rotation/scale, C's rolling shutter at 29.97p), (c) real noise not modelled.
 **By the acceptance rule (synthetic AND real LOO) SL is not proven; v3 stays the deliverable.**
 
+**SL real LOO, every camera held out** (hero1 first 3 s, `runs/sl_loo/hero1_3s/no_*`, 78e7113/5d130bb):
+| held out | held-out corr (all / strongest 1%) | training cams fit | v3 LOO held-out (full window) |
+|---|---|---|---|
+| C | 0.025 / 0.028 | L 0.74, R 0.77 | -0.008 / -0.051 |
+| L | 0.033 / 0.071 | C 0.79, R 0.78 | 0.025 / 0.002 |
+| R | 0.019 / 0.055 | C 0.79, L 0.75 | 0.046 / 0.070 |
+Not C-specific: no camera is predictable from the other two on real data, with either model, while SL on the
+synthetic predicts held-out C at 0.13 / 0.35. The real views disagree beyond what transport + smoothness explains:
+most likely real structure is finer/faster than the 6 mm simulation (the synthetic is too easy), or a pose/timing
+error that affects every pair. Real data does not support detail beyond v3's level (position ~2-4 cm, timing).
+
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
 0.075 m/s. **The residual recovers velocity; symmetric wins.** Running: joint fits with src 1.0 at weights 10 and 40.
