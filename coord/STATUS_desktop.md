@@ -51,8 +51,11 @@ sources), where heat can't vanish by construction.
 | semi-Lagrangian (bos_sl 66cab48), src_l1 1e-3 | **0.350** | 0.62 / **1.06** | **-1.21 K** | 3.07 | **0.9 / 0.6 / 2.3** | 0.24 | **0.67 / 0.67 / 0.80** |
 | semi-Lagrangian, src_l1 1e-2 | **0.347** | 0.63 / **1.06** | **-1.21 K** | 3.09 | **0.9 / 0.6 / 2.3** | 0.24 | **0.67 / 0.67 / 0.80** |
 Semi-Lagrangian: first model to beat the control on 3D corr, warm rmse, breath position and image fit; but peaks are
-smeared (trilinear re-sampling over ~180 steps) and heat piles up (no sink; haze from the s1 init stays). Running:
-MacCormack advection, 1 substep, s2 init (sl_c), + decay 0.5/s (sl_d).
+smeared (trilinear re-sampling over ~180 steps) and heat piles up (no sink; haze from the s1 init stays). 
+| semi-Lagrangian, MacCormack, 1 substep, s2 init (78e7113) | **0.389** | **0.48** / **1.26** | **-1.44 K** | 1.28 | 1.8 / **0.4** / **1.9** | 0.22 | **0.67 / 0.67 / 0.80** |
+MacCormack + s2 init fixes most of the excess heat (3.1 -> 1.28) and box rmse (now = control); corr 0.389 vs 0.306.
+Breath peak is still low (0.22 vs 0.73): not numerical diffusion, so likely the coarse sources (16 mm, 6 cells/s:
+a burst is ~0.1 s). Next: sources at 8 mm / 15 cells/s (sl_e); + decay 0.5/s (sl_d) running.
 
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
