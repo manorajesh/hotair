@@ -40,6 +40,14 @@ Not bit-identical. 12-frame reruns against the Mac's delivered files:
 | v3, L+R only | 0.22 | 0.53 / 1.62 | -2.15 K | 0.66 | 2.4 / 0.5 / 4.0 | 0.99 | held-out C 0.08 (0.03 no affine); L 0.64, R 0.76 |
 | v3 repeat (control) | 0.306 | 0.49 / 1.44 | -1.87 K | 0.86 | 2.4 / 1.1 / 3.2 | 0.73 | 0.63 / 0.65 / 0.77 |
 | + transport w1, src 0.05 | 0.305 | 0.48 / 1.44 | -1.92 K | 0.82 | 2.4 / 1.1 / 3.3 | 0.71 | 0.62 / 0.64 / 0.77 (u stayed ~0) |
+| + transport w10, src 1 | 0.25 | 0.46 / 1.51 | -2.23 K | 0.45 | 1.5 / 1.0 / 3.3 | 0.54 | 0.56 / 0.59 / 0.72 |
+| + transport w40, src 1 | 0.12 | 0.46 / 1.62 | -2.63 K | 0.12 | 4.9 / 1.4 / 2.5 | 0.44 | 0.44 / 0.48 / 0.58 |
+| + transport w3, src 1, u first 400 | 0.24 | 0.46 / 1.51 | -2.27 K | 0.49 | 1.8 / 1.0 / 3.6 | 0.57 | 0.59 / 0.61 / 0.74 |
+| + transport w10, src 1, u first 400 | 0.25 | 0.44 / 1.53 | -2.43 K | 0.24 | 2.2 / 1.0 / 2.8 | 0.39 | 0.53 / 0.56 / 0.69 |
+**Penalty-form transport prior: rejected** (worse on every 3D metric at every weight). The cheapest way to satisfy
+"heat is only carried" is to remove heat; u stays ~0.02-0.04 m/s even with a velocity-only warm-up, because the v3
+field's time changes aren't transport-like. Next: semi-Lagrangian form (each frame = previous frame advected by u +
+sources), where heat can't vanish by construction.
 
 Transport method check (dT held at the simulation's truth, fit u only, vs the true u at warm points, true rms 0.10 m/s):
 symmetric residual (src 1.0): corr x/y/z 0.72 / 0.91 / 0.83, error 0.045 m/s; asymmetric (src 0.05): 0.32 / 0.73 / 0.79,
@@ -60,7 +68,10 @@ field correlates only 0.30 with the truth: **v3 fits the images but most 3D deta
   Same as real, so the real cameras are consistent; this is the information limit of 3 views with the v3 model,
   not a calibration/sync problem. Supported: breath position within ~2-4 cm, timing; not supported: fine structure.
 
-### Presentation still (user request)
+### Presentation stills (user requests)
+2D (measured): camera L at hero3 t=331.58 s (profile; the burst leaves the mouth against the board), 3-frame average,
+>2.5 sigma; wide 2880x1620 + native close-up; C full frame too. Box `hotair_3d_desktop/presentation/`.
+3D:
 hero3 t=331.58 s, breath = frame minus 1.5 s running mean, > 1 K, connected to the mouth only; 3840x2160 at 3 angles.
 Box `hotair_3d_desktop/presentation/`. Captioned as a reconstruction (shape not independently confirmed).
 
