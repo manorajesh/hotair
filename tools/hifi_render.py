@@ -31,15 +31,25 @@ def palette(x, dev):
 
 
 class Scene:
-    def __init__(s, window, dev, lo_K, hi_K, keep_m):
-        s.dev = dev
-        meta = json.load(open(f"{V3}/{window}/full/s2/dT_volume.json"))
+    def __init__(s, window, dev, lo_K, hi_K, keep_m, vol_dir=None, raw=False, look="density"):
+        s.dev, s.raw, s.look = dev, raw, look
+        s.taper_m = 0.06 if vol_dir else 0.0
+        if vol_dir:                                                      # a detail_sim output (sub-box, finer grid)
+            meta = json.load(open(f"{vol_dir}/dT_detail.json"))
+            s.vol = np.load(f"{vol_dir}/dT_detail.npy", mmap_mode="r")
+        else:
+            meta = json.load(open(f"{V3}/{window}/full/s2/dT_volume.json"))
+            s.vol = np.load(f"{V3}/{window}/full/s2/dT_volume.npy", mmap_mode="r")
         s.t = np.asarray(meta["times_s"]); s.ax = [np.asarray(x) for x in meta["axes_m"]]
-        s.vol = np.load(f"{V3}/{window}/full/s2/dT_volume.npy", mmap_mode="r")
         s.fps_v = 1 / np.median(np.diff(s.t)); s.half = int(round(0.75 * s.fps_v))
         wm = json.load(open(f"{WEB}/{window}/vol.json")); s.wm = wm
         s.sil = np.load(f"{SIL}/{window}/sil.npy")
         s.lo_w = np.array([a[0] for a in s.ax]); s.hi_w = np.array([a[-1] for a in s.ax])
+        s.lo_web, s.hi_web = np.asarray(wm["min"], float), np.asarray(wm["max"], float)
+        s.vox = float(np.median(np.diff(s.ax[0])))
+        G = torch.stack(torch.meshgrid(*[torch.tensor(x, dtype=torch.float32, device=dev) for x in s.ax], indexing="ij"), -1)
+        lo_t = torch.tensor(s.lo_web, dtype=torch.float32, device=dev); hi_t = torch.tensor(s.hi_web, dtype=torch.float32, device=dev)
+        s._gh = (2 * (G - lo_t) / (hi_t - lo_t) - 1)[..., [2, 1, 0]][None]
         s.lo_K, s.hi_K, s.keep_m = lo_K, hi_K, keep_m
         s._cache_i = None
         X, Y, Z = np.meshgrid(*s.ax, indexing="ij"); s.XYZ = (X, Y, Z)
@@ -55,7 +65,7 @@ class Scene:
 
     def mouth(s, tt):
         p8 = s.hull(tt) > 0.5
-        ax8 = [np.linspace(s.lo_w[i], s.hi_w[i], p8.shape[i]) for i in range(3)]
+        ax8 = [np.linspace(s.lo_web[i], s.hi_web[i], p8.shape[i]) for i in range(3)]
         X, Y, Z = np.meshgrid(*ax8, indexing="ij")
         top = Y[p8].min(); hm = p8 & (Y < top + 0.2); hx = X[hm].mean(); my = top + 0.14
         ring = p8 & (np.abs(Y - my) < 0.02) & (np.abs(X - hx) < 0.08)
@@ -81,27 +91,40 @@ class Scene:
     def frame(s, i):
         """Breath/speech air at frame i (x, y, z) torch on dev, and the hull (8 mm, x, y, z) smoothed."""
         cur = torch.as_tensor(np.asarray(s.vol[i]), device=s.dev).float()
-        hp = cur - s.running_mean(i)
-        p8 = s.hull(s.t[i])
-        p = torch.tensor(p8, device=s.dev)[None, None]
-        p4 = Fn.interpolate(p, size=hp.shape, mode="trilinear", align_corners=True)[0, 0]
-        pm = p4 > 0.5
+        hp = cur if s.raw else cur - s.running_mean(i)
+        if s.look == "grad":
+            # |grad dT| in K/mm (what BOS responds to): thin filaments and sheets glow, smooth warmth doesn't
+            sm = torch.as_tensor(ndimage.gaussian_filter(hp.cpu().numpy(), 0.7), device=s.dev)
+            gx = (sm.roll(-1, 0) - sm.roll(1, 0)); gy = (sm.roll(-1, 1) - sm.roll(1, 1)); gz = (sm.roll(-1, 2) - sm.roll(1, 2))
+            hp = torch.sqrt(gx ** 2 + gy ** 2 + gz ** 2) / (2 * s.vox * 1000)
+        p8 = torch.tensor(s.hull(s.t[i]), device=s.dev)[None, None]
+        pg = Fn.grid_sample(p8, s._gh, mode="bilinear", padding_mode="zeros", align_corners=True)[0, 0]   # on the volume grid
+        pm = pg > 0.5
         warm = (hp > s.lo_K) & ~pm
         # keep components connected to the speaker's neighbourhood
         r = max(1, int(round(s.keep_m / 0.008)))
-        near8 = Fn.max_pool3d(p, 2 * r + 1, 1, r)[0, 0]
-        near = Fn.interpolate(near8[None, None], size=hp.shape, mode="trilinear", align_corners=True)[0, 0] > 0.5
+        near8 = Fn.max_pool3d(p8, 2 * r + 1, 1, r)
+        near = Fn.grid_sample(near8, s._gh, mode="bilinear", padding_mode="zeros", align_corners=True)[0, 0] > 0.5
         w = warm.cpu().numpy()
         lab, nl = ndimage.label(w)
         ids = np.unique(lab[(near & warm).cpu().numpy()]); ids = ids[ids > 0]
         keep = torch.as_tensor(np.isin(lab, ids), device=s.dev)
         B = torch.where(keep, hp, torch.zeros_like(hp))
         B = torch.as_tensor(ndimage.gaussian_filter(B.cpu().numpy(), 0.6), device=s.dev)
-        P = torch.as_tensor(ndimage.gaussian_filter(p8, 1.0), device=s.dev)
+        if s.taper_m > 0:                                                  # fade out at the volume's faces
+            if not hasattr(s, "_taper"):
+                w = torch.ones(B.shape, device=s.dev)
+                for k in range(3):
+                    n = B.shape[k]; d = torch.minimum(torch.arange(n, device=s.dev), torch.arange(n, device=s.dev).flip(0)).float() * s.vox
+                    r = (d / s.taper_m).clamp(0, 1); r = 0.5 - 0.5 * torch.cos(math.pi * r)
+                    sh = [1, 1, 1]; sh[k] = n; w = w * r.view(sh)
+                s._taper = w
+            B = B * s._taper
+        P = torch.as_tensor(ndimage.gaussian_filter(pg.cpu().numpy(), 0.008 / s.vox), device=s.dev)
         return B, P
 
 
-def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20):
+def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.0):
     """Emission-absorption march of rays (N, 3) eyes / dirs through the breath volume B and the hull P -> (N, 3)."""
     dev = sc.dev
     lo_t = torch.tensor(sc.lo_w, dtype=torch.float32, device=dev); hi_t = torch.tensor(sc.hi_w, dtype=torch.float32, device=dev)
@@ -125,7 +148,7 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20):
             pts = o + d * (tn + (k + 0.5) * dt)[:, None]
             b = samp(Bt, pts)
             x = ((b - lo_K) / (hi_K - lo_K)).clamp(min=0)
-            sig = 60.0 * x.clamp(max=1.5) ** 1.3
+            sig = gain * 60.0 * x.clamp(max=1.5) ** 1.3
             al = (1 - torch.exp(-sig * dt)) * (~hit) * live
             col += (T * al)[:, None] * palette(x, dev) * (0.6 + 0.8 * x.clamp(max=1))[:, None]
             T = T * (1 - al)
@@ -191,9 +214,13 @@ def main():
     ap.add_argument("--dist", type=float, default=1.4); ap.add_argument("--vfov", type=float, default=34.0)
     ap.add_argument("--cone", type=float, default=40.0); ap.add_argument("--ns", type=int, default=520)
     ap.add_argument("--max_frames", type=int, default=None); ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--vol_dir", default=None, help="render a detail_sim output instead of the v3 volume")
+    ap.add_argument("--raw", action="store_true", help="no running-mean removal (show dT itself)")
+    ap.add_argument("--gain", type=float, default=1.0, help="opacity/emission per metre x gain (thin detail: > 1)")
+    ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
     dev = a.device
-    sc = Scene(a.window, dev, a.lo, a.hi, a.keep_m)
+    sc = Scene(a.window, dev, a.lo, a.hi, a.keep_m, a.vol_dir, a.raw, a.look)
     t0 = a.t0 if a.t0 is not None else sc.t[0] + 0.75
     t1 = a.t1 if a.t1 is not None else sc.t[-1] - 0.75
     out_t = np.arange(t0, t1, 1 / a.fps)
@@ -225,7 +252,7 @@ def main():
     t_start = time.time(); still_at = len(frames) // 2
     for n, i in enumerate(frames):
         B, P = sc.frame(i)
-        col = render_rays(sc, B, P, E, D, a.lo, a.hi, ns=a.ns)
+        col = render_rays(sc, B, P, E, D, a.lo, a.hi, ns=a.ns, gain=a.gain)
         imgs = [tone(col[v * W * H:(v + 1) * W * H].view(H, W, 3)) for v in range(len(shifts))]
         if a.mode == "quilt":
             Q = torch.zeros(QH, QW, 3, dtype=torch.uint8, device=dev)
