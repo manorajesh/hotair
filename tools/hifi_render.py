@@ -37,6 +37,7 @@ class Scene:
         if vol_dir:                                                      # a detail_sim output (sub-box, finer grid)
             meta = json.load(open(f"{vol_dir}/dT_detail.json"))
             s.vol = np.load(f"{vol_dir}/dT_detail.npy", mmap_mode="r")
+            s.kind = meta.get("kind")
         else:
             meta = json.load(open(f"{V3}/{window}/full/s2/dT_volume.json"))
             s.vol = np.load(f"{V3}/{window}/full/s2/dT_volume.npy", mmap_mode="r")
@@ -217,6 +218,7 @@ def main():
     ap.add_argument("--vol_dir", default=None, help="render a detail_sim output instead of the v3 volume")
     ap.add_argument("--raw", action="store_true", help="no running-mean removal (show dT itself)")
     ap.add_argument("--gain", type=float, default=1.0, help="opacity/emission per metre x gain (thin detail: > 1)")
+    ap.add_argument("--label", default=None, help="small grey caption burned into each view (bottom left)")
     ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
     dev = a.device
@@ -269,6 +271,15 @@ def main():
         else:
             frame = imgs[0]
         arr = frame.cpu().numpy()
+        if a.label:
+            import cv2
+            arr = np.ascontiguousarray(arr)
+            sc_ = 0.36 if a.mode == "quilt" else (0.75 if a.mode == "mono" else 0.85)
+            th = 1 if a.mode == "quilt" else 2
+            for y0 in range(0, QH, H):
+                for x0 in range(0, QW, W):
+                    cv2.putText(arr, a.label, (x0 + int(0.03 * W), y0 + H - int(0.03 * H)), cv2.FONT_HERSHEY_SIMPLEX, sc_,
+                                (140, 140, 140), th, cv2.LINE_AA)
         ff.stdin.write(arr.tobytes())
         if n == still_at:
             import cv2
@@ -280,7 +291,8 @@ def main():
     ff.stdin.close(); ff.wait()
     json.dump(dict(window=a.window, mode=a.mode, frames=[int(f) for f in frames], times=[float(sc.t[f]) for f in frames],
                    fps=a.fps, az=az, el=a.el, lo_K=a.lo, hi_K=a.hi, keep_m=a.keep_m, dist=a.dist, vfov=vf, cone=a.cone,
-                   mouth=mouth.tolist(), target=target.tolist(), view_size=[W, H], method=__doc__),
+                   mouth=mouth.tolist(), target=target.tolist(), view_size=[W, H], label=a.label, raw=a.raw, look=a.look, gain=a.gain,
+                   vol_dir=a.vol_dir, volume_kind=getattr(sc, 'kind', None), method=__doc__),
               open(f"{name}.json", "w"), indent=1)
     print("wrote", f"{name}.mp4", f"{name}.png", f"in {time.time() - t_start:.0f} s")
 
