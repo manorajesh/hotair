@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-05 01:20 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
+Updated 2026-12-05 06:50 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
 everything now (the Mac is offline after its handoff).** v3 stays the fallback in `runs/v3/` (never overwritten).
 
 ## Mac handoff: received and verified (15:45 ET)
@@ -153,13 +153,18 @@ Box `hotair_3d_desktop/presentation/`. Captioned as a reconstruction (shape not 
 - **2D measured wisps** (`video2d/`, 55 files, 0 differences): 15 per-camera videos (native 4K + close-up, damaged R
   frames shown black and labelled, never filled) + 5 synced L|C|R triptychs on the reference clock (no
   interpolation). Code 9c9bee4, a8891e0.
-- **Measured wisps in 3D (option 2), rendering**: camera L's 2D wisp image placed in the v3 envelope's depth
-  (tools/backproject.py; rho = I * E^3 / ray integral, so L's view reproduces L's image exactly; depth from v3).
-  L-centred mono, anaglyph, quilt with a 20 deg cone; captioned. 1.5 mm grid.
-- **Simulated fine detail (option 4), rendering**: 2 mm buoyant smoke sim around the head, large scales locked to v3
-  (tools/detail_sim.py, 6d801e8); profile mono, anaglyph, quilt; captioned "SIMULATED fine detail". Not a measurement.
+- **Measured wisps in 3D (option 2), DONE** (`wisps3d_measured_L/`, 31 files, 0 differences): camera L's 2D wisp
+  image placed in the v3 envelope's depth (tools/backproject.py 83d9ece; rho = I * E^3 / ray integral, so L's view
+  reproduces L's image exactly; depth from v3). All 5 windows: L-centred mono, anaglyph, quilt (20 deg cone),
+  captioned. 1.5 mm grid; renders hifi_render 0b0ff9a.
+- **Simulated fine detail (option 4), DONE** (`simulated_detail/`, 37 files, 0 differences): 2 mm buoyant smoke sim,
+  large scales locked to v3 (tools/detail_sim.py 6d801e8); all 5 windows without fitted velocity + hero3 with the
+  bos_sl velocity fit (forward jet up to ~2 m/s; the best-looking). Profile mono, anaglyph, quilt; captioned
+  "SIMULATED fine detail". Not a measurement.
 - Velocity fits for the sim (bos_sl, runs/sl_real): only hero3 kept (OOM at 2 substeps, rerun at 1); hero1/2/4/5
-  cancelled to give the GPUs to the renders. Will compare sim with/without fitted velocity on hero3.
+  cancelled to give the GPUs to the renders.
+- Disk: /home ~99% full during the renders (hi-fi volumes deleted after rendering). The takes_v2 flow queue stopped
+  itself 2026-12-04 21:05 at < 60 GB free; it needs space freed (user's decision) before it can continue.
 
 ## Previous phase (2 pm deliverable)
 
