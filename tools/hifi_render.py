@@ -129,7 +129,8 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.
     """Emission-absorption march of rays (N, 3) eyes / dirs through the breath volume B and the hull P -> (N, 3)."""
     dev = sc.dev
     lo_t = torch.tensor(sc.lo_w, dtype=torch.float32, device=dev); hi_t = torch.tensor(sc.hi_w, dtype=torch.float32, device=dev)
-    Bt = B.permute(2, 1, 0)[None, None]; Pt = P.permute(2, 1, 0)[None, None]
+    Pt = P.permute(2, 1, 0)[None, None]
+    BPt = torch.stack([B, P]).permute(0, 3, 2, 1)[None].contiguous()     # (1, 2, z, y, x)
     up = torch.tensor([0, -1.0, 0], device=dev)
     out = torch.zeros(len(dirs), 3, device=dev)
 
@@ -147,13 +148,14 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.
         live = tf > tn
         for k in range(ns):
             pts = o + d * (tn + (k + 0.5) * dt)[:, None]
-            b = samp(Bt, pts)
+            g = (2 * (pts - lo_t) / (hi_t - lo_t) - 1)
+            bp = Fn.grid_sample(BPt, g.view(1, -1, 1, 1, 3), align_corners=True, padding_mode="zeros").view(2, -1)
+            b, ps = bp[0], bp[1]                                         # air and hull in one lookup
             x = ((b - lo_K) / (hi_K - lo_K)).clamp(min=0)
             sig = gain * 60.0 * x.clamp(max=1.5) ** 1.3
             al = (1 - torch.exp(-sig * dt)) * (~hit) * live
             col += (T * al)[:, None] * palette(x, dev) * (0.6 + 0.8 * x.clamp(max=1))[:, None]
             T = T * (1 - al)
-            ps = samp(Pt, pts)
             new = (ps > 0.5) & ~hit & live
             if bool(new.any()):
                 e = 0.006; q = pts[new]
