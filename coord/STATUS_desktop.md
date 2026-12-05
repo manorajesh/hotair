@@ -1,6 +1,6 @@
 # STATUS: Linux desktop (2x W7900)
 
-Updated 2026-12-03 17:10 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
+Updated 2026-12-05 01:20 ET. **New phase: high-fidelity volumes, deadline Tue 8 Dec morning ET. The desktop owns
 everything now (the Mac is offline after its handoff).** v3 stays the fallback in `runs/v3/` (never overwritten).
 
 ## Mac handoff: received and verified (15:45 ET)
@@ -145,6 +145,21 @@ All 15: held-out corr 0.00-0.05 (max 0.046), slope <= 0.10: the v3 model has no 
 3D:
 hero3 t=331.58 s, breath = frame minus 1.5 s running mean, > 1 K, connected to the mouth only; 3840x2160 at 3 angles.
 Box `hotair_3d_desktop/presentation/`. Captioned as a reconstruction (shape not independently confirmed).
+
+### Demo media for Tue (2026-12-05, all on Box `hotair_3d_desktop/presentation/`)
+- **v3 media** (`media/`, 46 files, rclone check 0 differences): per window a Looking Glass Portrait quilt (8x6,
+  420x560, 40 deg), red-cyan anaglyph and portrait mono video + stills; breath only, speaker hull. runs/v3/README.md
+  has the media section. Code 96de447.
+- **2D measured wisps** (`video2d/`, 55 files, 0 differences): 15 per-camera videos (native 4K + close-up, damaged R
+  frames shown black and labelled, never filled) + 5 synced L|C|R triptychs on the reference clock (no
+  interpolation). Code 9c9bee4, a8891e0.
+- **Measured wisps in 3D (option 2), rendering**: camera L's 2D wisp image placed in the v3 envelope's depth
+  (tools/backproject.py; rho = I * E^3 / ray integral, so L's view reproduces L's image exactly; depth from v3).
+  L-centred mono, anaglyph, quilt with a 20 deg cone; captioned. 1.5 mm grid.
+- **Simulated fine detail (option 4), rendering**: 2 mm buoyant smoke sim around the head, large scales locked to v3
+  (tools/detail_sim.py, 6d801e8); profile mono, anaglyph, quilt; captioned "SIMULATED fine detail". Not a measurement.
+- Velocity fits for the sim (bos_sl, runs/sl_real): only hero3 kept (OOM at 2 substeps, rerun at 1); hero1/2/4/5
+  cancelled to give the GPUs to the renders. Will compare sim with/without fitted velocity on hero3.
 
 ## Previous phase (2 pm deliverable)
 
