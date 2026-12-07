@@ -2,16 +2,17 @@
 
   [ 1 capture ][ 2 measured ][ 3 fine detail, 3D (sliced volume) ]
 
-1 capture: camera L's raw 4K frame (L_takes.MP4 frame 18817), a 1177 x 1766 portrait crop around the speaker
-  (inside the board, so panel 2 has no empty band below it), x1.70.
+1 capture: camera L's raw 4K frame (L_takes.MP4 frame 18817), a 1411 x 2116 portrait crop with the whole head,
+  x1.41; the board's printed scale caption is inpainted (no text in the image).
 2 measured: camera L's 2D BOS at the same frame (the bos2d_video.py field: 3-frame mean, 2 px blur, clip noise sigma,
-  2.5..9 sigma), pastel palette, speaker silhouette dimmed.
+  2.5..9 sigma), pastel palette, speaker silhouette dimmed; below the board (no measurement) the silhouette is
+  continued with the body as it appears (dark) in the raw frame, so the neck and shoulders are not cut by the board.
 3 fine detail: the simulated detail volume (detail_sim.py, hero3 with fitted velocity) at the same instant, cut into
   slabs perpendicular to camera L's line of sight; each slab's breath (frame minus running mean, as hifi_render's
   density look) drawn on a translucent sheet with a dim cross-section of the speaker's head; the stack seen
   obliquely in perspective. Same pastel palette.
 
-usage: brochure3.py DIR [--yaw 22] [--pitch 14] [--n 7] [--spread 1.0] [--fill 0.78] [--sim sim_vel125]
+usage: brochure3.py DIR [--yaw 22] [--pitch 14] [--n 7] [--spread 1.7] [--fill 0.92] [--sim sim_vel125]
        (DIR has L_raw_f18817.png and the detail_sim output folder)
        [--p3 PANEL.png]  (e.g. brochure_flow.py's smoke-wire panel)
 writes DIR/hotair_brochure3_2to1.jpg (+ panel PNGs)
@@ -28,7 +29,7 @@ V2D = "/home/bogo/hotair_work/runs/present/video2d/hero3/hero3_L.json"
 PREP = "/home/bogo/hotair_work/runs/v3/hero3/full/prep/prep.pt"
 T_BURST, I_FLOW = 331.58, 64
 SIM = "sim_vel"
-CROP = (2000, 34, 1177, 1766)                                          # x, y, w, h of camera L's 4K frame (2:3)
+CROP = (1786, 44, 1411, 2116)                                          # x, y, w, h of camera L's 4K frame (2:3)
 W, H = 6000, 3000; PW = W // 3
 
 # pastel palette, x in 0..1: dusky rose -> peach -> cream
@@ -53,7 +54,22 @@ def pastel(x):
     return np.stack([np.interp(x, PAL_X, PAL[:, c]) for c in range(3)], -1)
 
 
-def panel_measured(dim_sil):
+CAPTION = (1700, 1950, 2300, 2030)                                      # x0 y0 x1 y1: the board's printed scale caption
+
+
+def uncaption(im):
+    """Inpaint the dark print on the board's white caption strip (only inside CAPTION)."""
+    x0, y0, x1, y1 = CAPTION
+    roi = im[y0:y1, x0:x1]
+    g = cv2.cvtColor(np.ascontiguousarray(roi), cv2.COLOR_RGB2GRAY)
+    strip = cv2.dilate((g > 150).astype(np.uint8), np.ones((25, 25), np.uint8)) > 0   # near the white strip
+    ink = ((g < 150) & strip).astype(np.uint8)
+    ink = cv2.dilate(ink, np.ones((3, 3), np.uint8))
+    im[y0:y1, x0:x1] = cv2.inpaint(np.ascontiguousarray(roi), ink, 5, cv2.INPAINT_TELEA)
+    return im
+
+
+def panel_measured(dim_sil, raw_path=None):
     m = json.load(open(V2D)); noise_b, avg, blur, lo, hi = m["noise_blurred_px"], m["avg"], m["blur_px"], m["lo_sigma"], m["hi_sigma"]
     f = np.load(FLOW); usable = f["usable"].astype(bool)
     print("loading flow ...", flush=True)
@@ -82,7 +98,19 @@ def panel_measured(dim_sil):
     x = x * ((d_inv > 60) | (d_head < 400)) * inner
     glow = tinted(x ** 0.7, FRONT) * (x ** 0.6)[..., None]
     img = glow + 0.35 * cv2.GaussianBlur(glow, (0, 0), 6)
-    sil = cv2.GaussianBlur((board & ~valid & inner).astype(np.float32), (0, 0), 4)
+    silm = board & ~valid & inner
+    rows = np.arange(Hh)[:, None]
+    bot_board = np.where(board.any(0), Hh - 1 - np.argmax(board[::-1], 0), -1)      # board's lowest row per column
+    bot_sil = np.where(silm.any(0), Hh - 1 - np.argmax(silm[::-1], 0), -1)
+    if raw_path:                                                        # below the board: the body, dark in the raw frame
+        g = cv2.GaussianBlur(cv2.cvtColor(cv2.imread(raw_path), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255, (0, 0), 6)
+        below = rows > np.maximum(bot_sil, bot_board - 90)[None, :]
+        body = below & (g < 0.045)
+        n_, lab, st, _ = cv2.connectedComponentsWithStats((body | silm).astype(np.uint8), 8)
+        keep = np.unique(lab[silm]); keep = keep[keep > 0]               # only what joins the head
+        silm = np.isin(lab, keep) & (body | silm)
+        silm = cv2.morphologyEx(silm.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8)) > 0
+    sil = cv2.GaussianBlur(silm.astype(np.float32), (0, 0), 4)
     img = img + (dim_sil * sil)[..., None] * np.array([1.0, 1.0, 1.03], np.float32)
     img = 1 - np.exp(-1.8 * img)
     out = (np.clip(img, 0, 1) * 255).round().astype(np.uint8)            # RGB
@@ -201,13 +229,13 @@ def panel_volume(d, PW, PH, yaw, pitch, n_sl, spread=1.0, dev="cuda:0", crop=Non
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("dir")
     ap.add_argument("--yaw", type=float, default=22); ap.add_argument("--pitch", type=float, default=14)
-    ap.add_argument("--n", type=int, default=7); ap.add_argument("--spread", type=float, default=1.0)
-    ap.add_argument("--fill", type=float, default=0.78, help="fraction of the panel the 3D view spans")
+    ap.add_argument("--n", type=int, default=7); ap.add_argument("--spread", type=float, default=1.7)
+    ap.add_argument("--fill", type=float, default=0.92, help="fraction of the panel the 3D view spans")
     ap.add_argument("--soft", type=float, default=1.6, help="texture blur, px (0.4 mm)"); ap.add_argument("--halo", type=float, default=0.35)
     ap.add_argument("--amax", type=float, default=0.72, help="most opaque a wisp gets")
     ap.add_argument("--floor", type=float, default=0.08, help="fraction of the top level shown as transparent")
     ap.add_argument("--thick", type=float, default=0.042, help="slice thickness, m (0 = full slabs)")
-    ap.add_argument("--win", type=float, nargs=6, default=[-0.13, 0.29, -0.04, 0.38, -0.25, 0.17],
+    ap.add_argument("--win", type=float, nargs=6, default=[-0.10, 0.22, -0.10, 0.42, -0.19, 0.11],
                     help="sheet window around the mouth in camera L axes: right a0 a1, up b0 b1, depth d0 d1 (m)"); ap.add_argument("--dim_sil", type=float, default=0.045)
     ap.add_argument("--raw_gain", type=float, default=0.8)
     ap.add_argument("--sim", default="sim_u125", help="detail_sim output folder inside DIR")
@@ -227,9 +255,10 @@ def main():
 
     def fit(im):
         return cv2.resize(im[cy:cy + ch, cx:cx + cw], (PW, H), interpolation=cv2.INTER_LANCZOS4)
-    p1 = cv2.imread(f"{d}/L_raw_f18817.png")[..., ::-1]
+    p1 = cv2.imread(f"{d}/L_raw_f18817.png")[..., ::-1].copy()
+    p1 = uncaption(p1)
     p1 = fit((255 * (p1 / 255.0) ** 1.15 * a.raw_gain).clip(0, 255).astype(np.uint8))   # tone the bright board down
-    p2 = fit(panel_measured(a.dim_sil))
+    p2 = fit(panel_measured(a.dim_sil, f"{d}/L_raw_f18817.png"))
     cv2.imwrite(f"{d}/{a.out}_p2.png", p2[..., ::-1])
     canvas = np.concatenate([p1, p2, p3], 1)
     g = 3
