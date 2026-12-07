@@ -10,7 +10,7 @@ Per step (dt = 1 / (60 * substeps)):
              band-limited noise (clumpy injection -> filaments); >= 0; = v3 field inside the speaker and at the edges
 Output: dT (K) float16 (frames, X, Y, Z) at the v3 frame times, plus a json with the grid.
 
-usage: detail_sim.py WINDOW OUT_DIR [--h_mm 2.5] [--vel SL_RUN_DIR] [--t0 S --t1 S] [--substeps 2]
+usage: detail_sim.py WINDOW OUT_DIR [--h_mm 2.5] [--vel SL_RUN_DIR] [--t0 S --t1 S] [--substeps 2] [--save_u 2]
 """
 import argparse, json, math, os, time
 import numpy as np
@@ -135,6 +135,8 @@ def main():
     ap.add_argument("--turb", type=float, default=0.08, help="m/s: kinematic curl-noise turbulence where the air is warm")
     ap.add_argument("--turb_mm", type=float, nargs=2, default=[20.0, 60.0]); ap.add_argument("--turb_tau", type=float, default=0.8)
     ap.add_argument("--box", type=float, nargs=6, default=None, help="x0 x1 y0 y1 z0 z1 (m); default: around the head")
+    ap.add_argument("--save_u", type=int, default=0, help="also write the velocity that carries the heat (u + turbulence), "
+                    "average-pooled by this factor, float16 (frames, 3, X, Y, Z) m/s, to u_detail.npy; 0 = off")
     ap.add_argument("--device", default="cuda:0"); ap.add_argument("--max_frames", type=int, default=None)
     a = ap.parse_args()
     dev = a.device; h = a.h_mm / 1000
@@ -221,6 +223,11 @@ def main():
     T0K = 293.15; g = 9.81
     out = np.lib.format.open_memmap(os.path.join(a.out, "dT_detail.npy"), mode="w+", dtype=np.float16,
                                     shape=(i1 - i0, *S.n))
+    uout = None
+    if a.save_u:
+        nu = tuple(n_ // a.save_u for n_ in S.n)
+        uout = np.lib.format.open_memmap(os.path.join(a.out, "u_detail.npy"), mode="w+", dtype=np.float16,
+                                         shape=(i1 - i0, 3, *nu))
     Tc = v3_at(i0); S.T = Tc.clone()
     Uc = vel_at(tv[i0]); S.u = Uc.clone() if Uc is not None else torch.zeros(3, *S.n, device=dev)
     t_start = time.time(); dt_f = float(np.median(np.diff(tv)))
@@ -277,6 +284,11 @@ def main():
             S.T = torch.where(solid, Tc, S.T)
             S.T = S.sponge * S.T + (1 - S.sponge) * Tc
         out[n] = S.T.half().cpu().numpy()
+        if uout is not None:                                                 # the last substep's heat-carrying velocity
+            ue = S.u + a.turb * warmth * ut
+            f_ = a.save_u
+            ue = Fn.avg_pool3d(ue[None, :, :ue.shape[1] // f_ * f_, :ue.shape[2] // f_ * f_, :ue.shape[3] // f_ * f_], f_)[0]
+            uout[n] = ue.half().cpu().numpy()
         Tc = Tc_next
         if n % 20 == 0:
             el = time.time() - t_start
@@ -284,9 +296,14 @@ def main():
             print(f"  frame {n + 1}/{i1 - i0} t={tv[i]:.2f}: dT max {float(S.T.max()):.1f} K mean {float(S.T.mean()):.3f} "
                   f"(v3 {float(Tc.mean()):.3f}); |u| max {um:.2f} m/s; {el / (n + 1):.2f} s/frame", flush=True)
     out.flush()
+    if uout is not None:
+        uout.flush()
     json.dump(dict(window=a.window, kind="SIMULATED DETAIL (large scales locked to v3; filaments simulated)",
                    times_s=tv[i0:i1].tolist(), axes_m=[x.tolist() for x in S.ax], vox_mm=a.h_mm, lo=S.lo.tolist(),
                    hi=S.hi.tolist(), layout="(time, x, y, z) float16, K above ambient", mouth=mouth.tolist(),
+                   u_layout=(f"u_detail.npy: (time, 3, x, y, z) float16 m/s, the heat-carrying velocity (flow + warm-air "
+                             f"turbulence), average-pooled by {a.save_u} (cell centres at lo + h * {a.save_u} * (i + 0.5) - h / 2)")
+                   if a.save_u else None,
                    args=vars(a), method=__doc__), open(os.path.join(a.out, "dT_detail.json"), "w"), indent=1)
     print(f"wrote {a.out}/dT_detail.npy in {time.time() - t_start:.0f} s", flush=True)
 
