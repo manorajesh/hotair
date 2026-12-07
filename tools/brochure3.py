@@ -2,8 +2,8 @@
 
   [ 1 capture ][ 2 measured ][ 3 fine detail, 3D (sliced volume) ]
 
-1 capture: camera L's raw 4K frame (L_takes.MP4 frame 18817), a 1290 x 1935 portrait crop around the speaker
-  (above the board label, inside the board edges), x1.55.
+1 capture: camera L's raw 4K frame (L_takes.MP4 frame 18817), a 1177 x 1766 portrait crop around the speaker
+  (inside the board, so panel 2 has no empty band below it), x1.70.
 2 measured: camera L's 2D BOS at the same frame (the bos2d_video.py field: 3-frame mean, 2 px blur, clip noise sigma,
   2.5..9 sigma), pastel palette, speaker silhouette dimmed.
 3 fine detail: the simulated detail volume (detail_sim.py, hero3 with fitted velocity) at the same instant, cut into
@@ -11,7 +11,7 @@
   density look) drawn on a translucent sheet with a dim cross-section of the speaker's head; the stack seen
   obliquely in perspective. Same pastel palette.
 
-usage: brochure3.py DIR [--yaw 22] [--pitch 14] [--n 7] [--spread 1.7] [--sim sim_vel125]
+usage: brochure3.py DIR [--yaw 22] [--pitch 14] [--n 7] [--spread 1.0] [--fill 0.78] [--sim sim_vel125]
        (DIR has L_raw_f18817.png and the detail_sim output folder)
        [--p3 PANEL.png]  (e.g. brochure_flow.py's smoke-wire panel)
 writes DIR/hotair_brochure3_2to1.jpg (+ panel PNGs)
@@ -28,7 +28,7 @@ V2D = "/home/bogo/hotair_work/runs/present/video2d/hero3/hero3_L.json"
 PREP = "/home/bogo/hotair_work/runs/v3/hero3/full/prep/prep.pt"
 T_BURST, I_FLOW = 331.58, 64
 SIM = "sim_vel"
-CROP = (1900, 40, 1290, 1935)                                          # x, y, w, h of camera L's 4K frame (2:3)
+CROP = (2000, 34, 1177, 1766)                                          # x, y, w, h of camera L's 4K frame (2:3)
 W, H = 6000, 3000; PW = W // 3
 
 # pastel palette, x in 0..1: dusky rose -> peach -> cream
@@ -201,12 +201,13 @@ def panel_volume(d, PW, PH, yaw, pitch, n_sl, spread=1.0, dev="cuda:0", crop=Non
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("dir")
     ap.add_argument("--yaw", type=float, default=22); ap.add_argument("--pitch", type=float, default=14)
-    ap.add_argument("--n", type=int, default=7); ap.add_argument("--spread", type=float, default=1.7)
+    ap.add_argument("--n", type=int, default=7); ap.add_argument("--spread", type=float, default=1.0)
+    ap.add_argument("--fill", type=float, default=0.78, help="fraction of the panel the 3D view spans")
     ap.add_argument("--soft", type=float, default=1.6, help="texture blur, px (0.4 mm)"); ap.add_argument("--halo", type=float, default=0.35)
     ap.add_argument("--amax", type=float, default=0.72, help="most opaque a wisp gets")
     ap.add_argument("--floor", type=float, default=0.08, help="fraction of the top level shown as transparent")
     ap.add_argument("--thick", type=float, default=0.042, help="slice thickness, m (0 = full slabs)")
-    ap.add_argument("--win", type=float, nargs=6, default=[-0.10, 0.22, -0.10, 0.42, -0.19, 0.11],
+    ap.add_argument("--win", type=float, nargs=6, default=[-0.13, 0.29, -0.04, 0.38, -0.25, 0.17],
                     help="sheet window around the mouth in camera L axes: right a0 a1, up b0 b1, depth d0 d1 (m)"); ap.add_argument("--dim_sil", type=float, default=0.045)
     ap.add_argument("--raw_gain", type=float, default=0.8)
     ap.add_argument("--sim", default="sim_u125", help="detail_sim output folder inside DIR")
@@ -218,7 +219,7 @@ def main():
         p3 = cv2.imread(a.p3)[..., ::-1]; assert p3.shape[:2] == (H, PW), p3.shape
     else:
         p3 = panel_volume(d, PW, H, a.yaw, a.pitch, a.n, a.spread, crop=a.win, thick=a.thick or None, a_floor=a.floor,
-                          soft=a.soft, halo=a.halo, a_max=a.amax, fill=0.92)
+                          soft=a.soft, halo=a.halo, a_max=a.amax, fill=a.fill)
         cv2.imwrite(f"{d}/{a.out}_p3.png", p3[..., ::-1])
     if a.only3:
         return
