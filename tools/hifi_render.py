@@ -220,6 +220,10 @@ def main():
     ap.add_argument("--vol_dir", default=None, help="render a detail_sim output instead of the v3 volume")
     ap.add_argument("--raw", action="store_true", help="no running-mean removal (show dT itself)")
     ap.add_argument("--gain", type=float, default=1.0, help="opacity/emission per metre x gain (thin detail: > 1)")
+    ap.add_argument("--size", type=int, nargs=2, default=None, help="mono: output W H (default 1080 1440)")
+    ap.add_argument("--dy", type=float, default=0.0, help="shift the view target vertically, m (negative = up)")
+    ap.add_argument("--dr", type=float, default=0.0, help="shift the view target along the screen's right, m")
+    ap.add_argument("--dz", type=float, default=0.0, help="shift the view target along z, m (+ = toward the back of the head)")
     ap.add_argument("--label", default=None, help="small grey caption burned into each view (bottom left)")
     ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
@@ -232,9 +236,10 @@ def main():
     if a.max_frames:
         frames = frames[:a.max_frames]
     mouth = sc.mouth(sc.t[frames[len(frames) // 2]])
-    target = mouth + np.array([0, -0.03, 0.03])                      # in front of the mouth, a little above
+    target = mouth + np.array([0, -0.03 + a.dy, 0.03 + a.dz])               # in front of the mouth, a little above
     az = a.az if a.az is not None else 90.0                            # camera on +x: profile
     fwd, right, up = camera_basis(az, a.el)
+    target = target + a.dr * right
     if a.mode == "quilt":
         cols, rows, W, H = 8, 6, 420, 560
         nview = cols * rows
@@ -245,7 +250,7 @@ def main():
     elif a.mode == "anaglyph":
         W, H = 1920, 1080; shifts = [-0.0325, 0.0325]; QW, QH = W, H; name = f"{a.out}_anaglyph"
     else:
-        W, H = 1080, 1440; shifts = [0.0]; QW, QH = W, H; name = f"{a.out}_mono"
+        W, H = a.size if a.size else (1080, 1440); shifts = [0.0]; QW, QH = W, H; name = f"{a.out}_mono"
     vf = a.vfov if a.mode != "anaglyph" else a.vfov * 0.75
     rays = [view_rays(target, fwd, right, up, a.dist, W, H, vf, s_, dev) for s_ in shifts]
     E = torch.cat([r[0] for r in rays]); D = torch.cat([r[1] for r in rays])
