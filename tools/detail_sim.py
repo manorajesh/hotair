@@ -18,8 +18,10 @@ import torch
 import torch.nn.functional as Fn
 from scipy import ndimage
 
-V3 = "/home/bogo/hotair_work/runs/v3"; SIL = "/home/bogo/hotair_work/mac_extras_2026-12-03/3d"
-WEB = "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol"
+# inputs per window; HOTAIR_V3 / HOTAIR_SIL / HOTAIR_WEB point them elsewhere (e.g. runs/long)
+V3 = os.environ.get("HOTAIR_V3", "/home/bogo/hotair_work/runs/v3")
+SIL = os.environ.get("HOTAIR_SIL", "/home/bogo/hotair_work/mac_extras_2026-12-03/3d")
+WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol")
 
 
 def fft_k(n, h, dev):
@@ -135,6 +137,10 @@ def main():
     ap.add_argument("--turb", type=float, default=0.08, help="m/s: kinematic curl-noise turbulence where the air is warm")
     ap.add_argument("--turb_mm", type=float, nargs=2, default=[20.0, 60.0]); ap.add_argument("--turb_tau", type=float, default=0.8)
     ap.add_argument("--box", type=float, nargs=6, default=None, help="x0 x1 y0 y1 z0 z1 (m); default: around the head")
+    ap.add_argument("--save_every", type=int, default=1, help="write every n-th frame (2: 30 fps from 60)")
+    ap.add_argument("--init_state", default=None, help="start from a saved state (npz from --save_state of the previous "
+                    "window; resampled onto this grid), so consecutive windows make one continuous simulation")
+    ap.add_argument("--save_state", default=None, help="write the final state (T, u, grid) to this npz")
     ap.add_argument("--save_u", type=int, default=0, help="also write the velocity that carries the heat (u + turbulence), "
                     "average-pooled by this factor, float16 (frames, 3, X, Y, Z) m/s, to u_detail.npy; 0 = off")
     ap.add_argument("--device", default="cuda:0"); ap.add_argument("--max_frames", type=int, default=None)
@@ -221,8 +227,9 @@ def main():
         return c / (c.norm(dim=0).pow(2).mean().sqrt() + 1e-9)
     tb_a, tb_b, turb_t = curl_noise(), curl_noise(), 0.0
     T0K = 293.15; g = 9.81
+    fr_w = list(range(i0, i1, a.save_every))
     out = np.lib.format.open_memmap(os.path.join(a.out, "dT_detail.npy"), mode="w+", dtype=np.float16,
-                                    shape=(i1 - i0, *S.n))
+                                    shape=(len(fr_w), *S.n))
     uout = None
     if a.save_u:
         nu = tuple(n_ // a.save_u for n_ in S.n)
@@ -230,6 +237,21 @@ def main():
                                          shape=(i1 - i0, 3, *nu))
     Tc = v3_at(i0); S.T = Tc.clone()
     Uc = vel_at(tv[i0]); S.u = Uc.clone() if Uc is not None else torch.zeros(3, *S.n, device=dev)
+    if a.init_state:                                                      # continue the previous window's simulation
+        st = np.load(a.init_state)
+        olo, oh, on = np.asarray(st["lo"]), float(st["h"]), np.asarray(st["n"])
+        ohi = olo + on * oh
+        G = torch.stack(torch.meshgrid(*[torch.tensor(x, dtype=torch.float32, device=dev) for x in S.ax], indexing="ij"), -1)
+        g = (2 * (G - torch.tensor(olo, dtype=torch.float32, device=dev)) / torch.tensor(ohi - olo, dtype=torch.float32, device=dev) - 1)
+        g = g[..., [2, 1, 0]][None]                                       # align_corners=False: cell centres
+        inside = ((g.abs() <= 1).all(-1))[0]
+        To = torch.as_tensor(st["T"], device=dev).float()[None, None]
+        Uo = torch.as_tensor(st["u"], device=dev).float()[None]
+        Ti = Fn.grid_sample(To, g, align_corners=False, padding_mode="border")[0, 0]
+        Ui = Fn.grid_sample(Uo, g, align_corners=False, padding_mode="border")[0]
+        S.T = torch.where(inside, Ti, S.T); S.u = torch.where(inside[None], Ui, S.u)
+        print(f"  continued from {a.init_state} (t {float(st['t']):.3f} s; this window starts {tv[i0]:.3f} s; "
+              f"{float(inside.float().mean()) * 100:.0f}% of the grid inside the old one)", flush=True)
     t_start = time.time(); dt_f = float(np.median(np.diff(tv)))
     noise_t = 0.0
     for n, i in enumerate(range(i0, i1)):
@@ -283,7 +305,8 @@ def main():
             S.T = S.dealias(S.T).clamp(min=0)                                 # removes grid-scale noise only
             S.T = torch.where(solid, Tc, S.T)
             S.T = S.sponge * S.T + (1 - S.sponge) * Tc
-        out[n] = S.T.half().cpu().numpy()
+        if n % a.save_every == 0:
+            out[n // a.save_every] = S.T.half().cpu().numpy()
         if uout is not None:                                                 # the last substep's heat-carrying velocity
             ue = S.u + a.turb * warmth * ut
             f_ = a.save_u
@@ -296,10 +319,13 @@ def main():
             print(f"  frame {n + 1}/{i1 - i0} t={tv[i]:.2f}: dT max {float(S.T.max()):.1f} K mean {float(S.T.mean()):.3f} "
                   f"(v3 {float(Tc.mean()):.3f}); |u| max {um:.2f} m/s; {el / (n + 1):.2f} s/frame", flush=True)
     out.flush()
+    if a.save_state:
+        np.savez(a.save_state, T=S.T.half().cpu().numpy(), u=S.u.half().cpu().numpy(), lo=S.lo, h=h, n=np.array(S.n),
+                 t=tv[i1 - 1] + dt_f)
     if uout is not None:
         uout.flush()
     json.dump(dict(window=a.window, kind="SIMULATED DETAIL (large scales locked to v3; filaments simulated)",
-                   times_s=tv[i0:i1].tolist(), axes_m=[x.tolist() for x in S.ax], vox_mm=a.h_mm, lo=S.lo.tolist(),
+                   times_s=tv[fr_w].tolist(), axes_m=[x.tolist() for x in S.ax], vox_mm=a.h_mm, lo=S.lo.tolist(),
                    hi=S.hi.tolist(), layout="(time, x, y, z) float16, K above ambient", mouth=mouth.tolist(),
                    u_layout=(f"u_detail.npy: (time, 3, x, y, z) float16 m/s, the heat-carrying velocity (flow + warm-air "
                              f"turbulence), average-pooled by {a.save_u} (cell centres at lo + h * {a.save_u} * (i + 0.5) - h / 2)")

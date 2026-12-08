@@ -19,8 +19,10 @@ import torch
 import torch.nn.functional as Fn
 from scipy import ndimage
 
-V3 = "/home/bogo/hotair_work/runs/v3"; SIL = "/home/bogo/hotair_work/mac_extras_2026-12-03/3d"
-WEB = "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol"
+# inputs per window; HOTAIR_V3 / HOTAIR_SIL / HOTAIR_WEB point them elsewhere (e.g. runs/long)
+V3 = os.environ.get("HOTAIR_V3", "/home/bogo/hotair_work/runs/v3")
+SIL = os.environ.get("HOTAIR_SIL", "/home/bogo/hotair_work/mac_extras_2026-12-03/3d")
+WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol")
 
 
 def palette(x, dev):
@@ -111,7 +113,7 @@ class Scene:
         ids = np.unique(lab[(near & warm).cpu().numpy()]); ids = ids[ids > 0]
         keep = torch.as_tensor(np.isin(lab, ids), device=s.dev)
         B = torch.where(keep, hp, torch.zeros_like(hp))
-        B = torch.as_tensor(ndimage.gaussian_filter(B.cpu().numpy(), 0.6), device=s.dev)
+        B = gblur(B, 0.6)
         if s.taper_m > 0:                                                  # fade out at the volume's faces
             if not hasattr(s, "_taper"):
                 w = torch.ones(B.shape, device=s.dev)
@@ -121,14 +123,61 @@ class Scene:
                     sh = [1, 1, 1]; sh[k] = n; w = w * r.view(sh)
                 s._taper = w
             B = B * s._taper
-        P = torch.as_tensor(ndimage.gaussian_filter(pg.cpu().numpy(), 0.008 / s.vox), device=s.dev)
+        P = gblur(pg, 0.008 / s.vox)
         return B, P
 
 
-def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.0):
-    """Emission-absorption march of rays (N, 3) eyes / dirs through the breath volume B and the hull P -> (N, 3)."""
+def gblur(V, sigma):
+    """Separable Gaussian blur of a 3D torch volume (on its device) as weighted sums of shifted slices (no conv
+    kernels to tune); edges replicated (as ndimage.gaussian_filter mode='nearest')."""
+    if sigma <= 0:
+        return V
+    r = max(1, int(4 * sigma + 0.5)); x = torch.arange(-r, r + 1, dtype=torch.float32)
+    k = torch.exp(-0.5 * (x / sigma) ** 2); k = (k / k.sum()).tolist()
+    out = V
+    for ax in range(3):
+        n = out.shape[ax]
+        idx = torch.arange(-r, n + r, device=V.device).clamp(0, n - 1)
+        Pd = out.index_select(ax, idx)
+        acc = torch.zeros_like(out)
+        for j, w in enumerate(k):
+            acc += w * Pd.narrow(ax, j, n)
+        out = acc
+    return out
+
+
+def occupied_box(sc, B, P, lo_K, pad=0.01):
+    """World bounds of what can be seen (breath above lo_K, or the speaker), padded; None if nothing."""
+    m = (B > lo_K) | (P > 0.3)
+    if not bool(m.any()):
+        return None
+    lo, hi = [], []
+    for k in range(3):
+        ax = m.any(dim=tuple(j for j in range(3) if j != k)).nonzero()[:, 0]
+        lo.append(sc.ax[k][int(ax[0])] - pad); hi.append(sc.ax[k][int(ax[-1])] + pad)
+    return np.maximum(np.array(lo), sc.lo_w), np.minimum(np.array(hi), sc.hi_w)
+
+
+def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.0, tight=False):
+    """Emission-absorption march of rays (N, 3) eyes / dirs through the breath volume B and the hull P -> (N, 3).
+    tight: march only the rays that cross the box around what is visible (occupied_box), over that box (ns samples)."""
     dev = sc.dev
     lo_t = torch.tensor(sc.lo_w, dtype=torch.float32, device=dev); hi_t = torch.tensor(sc.hi_w, dtype=torch.float32, device=dev)
+    if tight is True:
+        ob = occupied_box(sc, B, P, lo_K)
+        out = torch.zeros(len(dirs), 3, device=dev)
+        if ob is None:
+            return out
+        blo = torch.tensor(ob[0], dtype=torch.float32, device=dev); bhi = torch.tensor(ob[1], dtype=torch.float32, device=dev)
+        inv = 1 / torch.where(dirs.abs() < 1e-9, torch.full_like(dirs, 1e-9), dirs)
+        t1, t2 = (blo - eyes) * inv, (bhi - eyes) * inv
+        tn = torch.minimum(t1, t2).amax(-1).clamp(min=0); tf = torch.maximum(t1, t2).amin(-1)
+        idx = (tf > tn).nonzero()[:, 0]
+        if len(idx):
+            out[idx] = render_rays(sc, B, P, eyes[idx], dirs[idx], lo_K, hi_K, ns, chunk, gain, tight=ob)
+        return out
+    box_lo, box_hi = (lo_t, hi_t) if tight is False else (torch.tensor(tight[0], dtype=torch.float32, device=dev),
+                                                          torch.tensor(tight[1], dtype=torch.float32, device=dev))
     Pt = P.permute(2, 1, 0)[None, None]
     BPt = torch.stack([B, P]).permute(0, 3, 2, 1)[None].contiguous()     # (1, 2, z, y, x)
     up = torch.tensor([0, -1.0, 0], device=dev)
@@ -140,7 +189,7 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.
     for a in range(0, len(dirs), chunk):
         o, d = eyes[a:a + chunk], dirs[a:a + chunk]
         inv = 1 / torch.where(d.abs() < 1e-9, torch.full_like(d, 1e-9), d)
-        t1, t2 = (lo_t - o) * inv, (hi_t - o) * inv
+        t1, t2 = (box_lo - o) * inv, (box_hi - o) * inv
         tn = torch.minimum(t1, t2).amax(-1).clamp(min=0); tf = torch.maximum(torch.maximum(t1, t2).amin(-1), tn)
         dt = (tf - tn) / ns
         n = len(d)
@@ -207,7 +256,8 @@ def view_rays(target, fwd, right, up, dist, W, H, vfov, shift, dev):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("window"); ap.add_argument("mode", choices=["quilt", "anaglyph", "mono"]); ap.add_argument("out")
+    ap.add_argument("window"); ap.add_argument("mode", help="quilt | anaglyph | mono, or several comma-separated (one pass)")
+    ap.add_argument("out")
     ap.add_argument("--t0", type=float, default=None); ap.add_argument("--t1", type=float, default=None)
     ap.add_argument("--fps", type=float, default=30.0, help="output frame rate = volume frames used per second (real time)")
     ap.add_argument("--az", type=float, default=None, help="deg around +y; default: profile, face to the right")
@@ -216,6 +266,9 @@ def main():
     ap.add_argument("--keep_m", type=float, default=0.10)
     ap.add_argument("--dist", type=float, default=1.4); ap.add_argument("--vfov", type=float, default=34.0)
     ap.add_argument("--cone", type=float, default=40.0); ap.add_argument("--ns", type=int, default=520)
+    ap.add_argument("--track", default=None, help="json {t, mouth}: the view target follows this mouth track (+ --dy/--dz/--dr)")
+    ap.add_argument("--target", type=float, nargs=3, default=None, help="fixed view target (world m), instead of the mouth")
+    ap.add_argument("--tight", action="store_true", help="march only rays crossing the visible region's box (faster)")
     ap.add_argument("--max_frames", type=int, default=None); ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--vol_dir", default=None, help="render a detail_sim output instead of the v3 volume")
     ap.add_argument("--raw", action="store_true", help="no running-mean removal (show dT itself)")
@@ -240,68 +293,88 @@ def main():
     az = a.az if a.az is not None else 90.0                            # camera on +x: profile
     fwd, right, up = camera_basis(az, a.el)
     target = target + a.dr * right
-    if a.mode == "quilt":
-        cols, rows, W, H = 8, 6, 420, 560
-        nview = cols * rows
-        half = a.dist * math.tan(math.radians(a.cone / 2))
-        shifts = [(-half + 2 * half * v / (nview - 1)) for v in range(nview)]
-        QW, QH = cols * W, rows * H
-        name = f"{a.out}_qs{cols}x{rows}a0.75"
-    elif a.mode == "anaglyph":
-        W, H = 1920, 1080; shifts = [-0.0325, 0.0325]; QW, QH = W, H; name = f"{a.out}_anaglyph"
-    else:
-        W, H = a.size if a.size else (1080, 1440); shifts = [0.0]; QW, QH = W, H; name = f"{a.out}_mono"
-    vf = a.vfov if a.mode != "anaglyph" else a.vfov * 0.75
-    rays = [view_rays(target, fwd, right, up, a.dist, W, H, vf, s_, dev) for s_ in shifts]
-    E = torch.cat([r[0] for r in rays]); D = torch.cat([r[1] for r in rays])
-    os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
-    ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{QW}x{QH}",
-                           "-r", f"{a.fps}", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14",
-                           "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{name}.mp4"], stdin=subprocess.PIPE)
+    if a.target is not None:
+        target = np.asarray(a.target, float)
+    modes = a.mode.split(",")
+    assert all(m in ("quilt", "anaglyph", "mono") for m in modes), modes
+    V = {}
+    for mode in modes:
+        cols = rows = 1
+        if mode == "quilt":
+            cols, rows, W, H = 8, 6, 420, 560
+            nview = cols * rows
+            half = a.dist * math.tan(math.radians(a.cone / 2))
+            shifts = [(-half + 2 * half * v / (nview - 1)) for v in range(nview)]
+            QW, QH = cols * W, rows * H
+            name = f"{a.out}_qs{cols}x{rows}a0.75"
+        elif mode == "anaglyph":
+            W, H = 1920, 1080; shifts = [-0.0325, 0.0325]; QW, QH = W, H; name = f"{a.out}_anaglyph"
+        else:
+            W, H = a.size if a.size else (1080, 1440); shifts = [0.0]; QW, QH = W, H; name = f"{a.out}_mono"
+        vf = a.vfov if mode != "anaglyph" else a.vfov * 0.75
+        rays = [view_rays(target, fwd, right, up, a.dist, W, H, vf, s_, dev) for s_ in shifts]
+        E = torch.cat([r[0] for r in rays]); D = torch.cat([r[1] for r in rays])
+        os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
+        ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{QW}x{QH}",
+                               "-r", f"{a.fps}", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14",
+                               "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{name}.mp4"], stdin=subprocess.PIPE)
+        V[mode] = dict(W=W, H=H, QW=QW, QH=QH, cols=cols, rows=rows, shifts=shifts, name=name, E=E, D=D, ff=ff, vf=vf)
+    trk = json.load(open(a.track)) if a.track else None
+    offs = np.array([0, -0.03 + a.dy, 0.03 + a.dz]) + a.dr * right
+    targets = []
     t_start = time.time(); still_at = len(frames) // 2
     for n, i in enumerate(frames):
         B, P = sc.frame(i)
-        col = render_rays(sc, B, P, E, D, a.lo, a.hi, ns=a.ns, gain=a.gain)
-        imgs = [tone(col[v * W * H:(v + 1) * W * H].view(H, W, 3)) for v in range(len(shifts))]
-        if a.mode == "quilt":
-            Q = torch.zeros(QH, QW, 3, dtype=torch.uint8, device=dev)
-            for v, im in enumerate(imgs):
-                r_, c_ = rows - 1 - v // cols, v % cols                 # view 0 bottom-left, row by row upward
-                Q[r_ * H:(r_ + 1) * H, c_ * W:(c_ + 1) * W] = im
-            frame = Q
-        elif a.mode == "anaglyph":
-            Lm, Rm = imgs[0].float(), imgs[1].float()
-            gl = (0.3 * Lm[..., 0] + 0.6 * Lm[..., 1] + 0.1 * Lm[..., 2])
-            gr = (0.3 * Rm[..., 0] + 0.6 * Rm[..., 1] + 0.1 * Rm[..., 2])
-            # half-colour anaglyph: red from the left eye's luminance, green/blue from the right eye's colour
-            frame = torch.stack([gl, Rm[..., 1], Rm[..., 2]], -1).clamp(0, 255).byte()
-        else:
-            frame = imgs[0]
-        arr = frame.cpu().numpy()
-        if a.label:
-            import cv2
-            arr = np.ascontiguousarray(arr)
-            sc_ = 0.36 if a.mode == "quilt" else (0.75 if a.mode == "mono" else 0.85)
-            th = 1 if a.mode == "quilt" else 2
-            for y0 in range(0, QH, H):
-                for x0 in range(0, QW, W):
-                    cv2.putText(arr, a.label, (x0 + int(0.03 * W), y0 + H - int(0.03 * H)), cv2.FONT_HERSHEY_SIMPLEX, sc_,
-                                (140, 140, 140), th, cv2.LINE_AA)
-        ff.stdin.write(arr.tobytes())
-        if n == still_at:
-            import cv2
-            cv2.imwrite(f"{name}.png", arr[..., ::-1])
+        if trk is not None:                                             # follow the speaker: new rays for this frame's target
+            tgt = np.array([np.interp(sc.t[i], trk["t"], np.asarray(trk["mouth"])[:, k]) for k in range(3)]) + offs
+            targets.append(tgt.tolist())
+            for c in V.values():
+                rr = [view_rays(tgt, fwd, right, up, a.dist, c["W"], c["H"], c["vf"], s_, dev) for s_ in c["shifts"]]
+                c["E"] = torch.cat([r[0] for r in rr]); c["D"] = torch.cat([r[1] for r in rr])
+        for mode, c in V.items():
+            W, H, QW, QH, shifts = c["W"], c["H"], c["QW"], c["QH"], c["shifts"]
+            col = render_rays(sc, B, P, c["E"], c["D"], a.lo, a.hi, ns=a.ns, gain=a.gain, tight=a.tight)
+            imgs = [tone(col[v * W * H:(v + 1) * W * H].view(H, W, 3)) for v in range(len(shifts))]
+            if mode == "quilt":
+                cols, rows = c["cols"], c["rows"]
+                Q = torch.zeros(QH, QW, 3, dtype=torch.uint8, device=dev)
+                for v, im in enumerate(imgs):
+                    r_, c_ = rows - 1 - v // cols, v % cols             # view 0 bottom-left, row by row upward
+                    Q[r_ * H:(r_ + 1) * H, c_ * W:(c_ + 1) * W] = im
+                frame = Q
+            elif mode == "anaglyph":
+                Lm, Rm = imgs[0].float(), imgs[1].float()
+                gl = (0.3 * Lm[..., 0] + 0.6 * Lm[..., 1] + 0.1 * Lm[..., 2])
+                # half-colour anaglyph: red from the left eye's luminance, green/blue from the right eye's colour
+                frame = torch.stack([gl, Rm[..., 1], Rm[..., 2]], -1).clamp(0, 255).byte()
+            else:
+                frame = imgs[0]
+            arr = frame.cpu().numpy()
+            if a.label:
+                import cv2
+                arr = np.ascontiguousarray(arr)
+                sc_ = 0.36 if mode == "quilt" else (0.75 if mode == "mono" else 0.85)
+                th = 1 if mode == "quilt" else 2
+                for y0 in range(0, QH, H):
+                    for x0 in range(0, QW, W):
+                        cv2.putText(arr, a.label, (x0 + int(0.03 * W), y0 + H - int(0.03 * H)), cv2.FONT_HERSHEY_SIMPLEX, sc_,
+                                    (140, 140, 140), th, cv2.LINE_AA)
+            c["ff"].stdin.write(arr.tobytes())
+            if n == still_at:
+                import cv2
+                cv2.imwrite(f"{c['name']}.png", arr[..., ::-1])
         if n % 10 == 0:
             el = time.time() - t_start
             print(f"  frame {n + 1}/{len(frames)} (t={sc.t[i]:.2f} s) {el / (n + 1):.1f} s/frame, ETA {el / (n + 1) * (len(frames) - n - 1) / 60:.0f} min",
                   flush=True)
-    ff.stdin.close(); ff.wait()
-    json.dump(dict(window=a.window, mode=a.mode, frames=[int(f) for f in frames], times=[float(sc.t[f]) for f in frames],
-                   fps=a.fps, az=az, el=a.el, lo_K=a.lo, hi_K=a.hi, keep_m=a.keep_m, dist=a.dist, vfov=vf, cone=a.cone,
-                   mouth=mouth.tolist(), target=target.tolist(), view_size=[W, H], label=a.label, raw=a.raw, look=a.look, gain=a.gain,
-                   vol_dir=a.vol_dir, volume_kind=getattr(sc, 'kind', None), method=__doc__),
-              open(f"{name}.json", "w"), indent=1)
-    print("wrote", f"{name}.mp4", f"{name}.png", f"in {time.time() - t_start:.0f} s")
+    for mode, c in V.items():
+        c["ff"].stdin.close(); c["ff"].wait()
+        json.dump(dict(window=a.window, mode=mode, frames=[int(f) for f in frames], times=[float(sc.t[f]) for f in frames],
+                       fps=a.fps, az=az, el=a.el, lo_K=a.lo, hi_K=a.hi, keep_m=a.keep_m, dist=a.dist, vfov=c["vf"], cone=a.cone,
+                       ns=a.ns, mouth=mouth.tolist(), target=target.tolist(), track=a.track, targets=targets or None, view_size=[c["W"], c["H"]], label=a.label, raw=a.raw,
+                       look=a.look, gain=a.gain, vol_dir=a.vol_dir, volume_kind=getattr(sc, 'kind', None), method=__doc__),
+                  open(f"{c['name']}.json", "w"), indent=1)
+        print("wrote", f"{c['name']}.mp4", f"{c['name']}.png", f"in {time.time() - t_start:.0f} s")
 
 
 if __name__ == "__main__":

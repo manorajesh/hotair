@@ -15,15 +15,18 @@ depth is the reconstruction's. Output as a detail volume (dT_detail.npy/json) fo
 
 usage: backproject.py WINDOW OUT_DIR [--cam L] [--h_mm 2.5] [--t0 S --t1 S]
 """
-import argparse, json, math, os, time
+import argparse, json, math, os, sys, time
 import numpy as np, cv2
 import torch
 import torch.nn.functional as Fn
 from scipy import ndimage
 
-V3 = "/home/bogo/hotair_work/runs/v3"; SIL = "/home/bogo/hotair_work/mac_extras_2026-12-03/3d"
-WEB = "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol"
+# inputs per window; HOTAIR_V3 / HOTAIR_SIL / HOTAIR_WEB point them elsewhere (e.g. runs/long)
+V3 = os.environ.get("HOTAIR_V3", "/home/bogo/hotair_work/runs/v3")
+SIL = os.environ.get("HOTAIR_SIL", "/home/bogo/hotair_work/mac_extras_2026-12-03/3d")
+WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol")
 FLOW = "/home/bogo/hotair_work/capture/hotair_capture_2026-12-02/flow"
+PKG = os.environ.get("HOTAIR_PKG")      # a package whose flow/<window> is read with hotair_lib.package instead
 
 
 def main():
@@ -37,6 +40,7 @@ def main():
     ap.add_argument("--slab_K", type=float, default=0.05)
     ap.add_argument("--sharpen", type=float, default=3.0, help="depth weight = envelope ** sharpen (normalised)"); ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--max_frames", type=int, default=None)
+    ap.add_argument("--every", type=int, default=1, help="write every n-th v3 frame (2: 30 fps from 60)")
     a = ap.parse_args()
     dev = a.device; h = a.h_mm / 1000
     os.makedirs(a.out, exist_ok=True)
@@ -63,11 +67,25 @@ def main():
         return p.astype(np.float32)
 
     # ---- the flow of this camera
-    f = np.load(f"{FLOW}/{a.window}/{a.cam}.npz")
-    tf = f["t"]; usable = f["usable"].astype(bool)
-    print(f"loading {a.cam} flow ...", flush=True)
-    DX, DY, VA = f["dx"], f["dy"], f["valid"]
-    T, H, W = DX.shape
+    if PKG:
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        from functools import lru_cache
+        from hotair_lib.package import Package
+        cf = Package(PKG).flow(a.window, cams=[a.cam])[a.cam]
+        tf = cf.t; usable = cf.usable.astype(bool)
+        fr = lru_cache(maxsize=8)(cf.frame)
+
+        class _Ix:
+            def __init__(s, k): s.k = k
+            def __getitem__(s, j): return fr(int(j))[s.k]
+        DX, DY, VA = _Ix(0), _Ix(1), _Ix(3)
+        T, H, W = cf.T, cf.H, cf.W
+    else:
+        f = np.load(f"{FLOW}/{a.window}/{a.cam}.npz")
+        tf = f["t"]; usable = f["usable"].astype(bool)
+        print(f"loading {a.cam} flow ...", flush=True)
+        DX, DY, VA = f["dx"], f["dy"], f["valid"]
+        T, H, W = DX.shape
     print(f"  {T} frames {W}x{H}, loaded in {time.time() - t_start:.0f} s", flush=True)
     half = a.avg // 2
     anyv = np.zeros((H, W), bool)
@@ -152,10 +170,11 @@ def main():
     i1 = int(np.argmin(np.abs(tv - (a.t1 if a.t1 is not None else tv[-1])))) + 1
     if a.max_frames:
         i1 = min(i1, i0 + a.max_frames)
-    out = np.lib.format.open_memmap(os.path.join(a.out, "dT_detail.npy"), mode="w+", dtype=np.float16, shape=(i1 - i0, *n))
+    fr_i = list(range(i0, i1, a.every))
+    out = np.lib.format.open_memmap(os.path.join(a.out, "dT_detail.npy"), mode="w+", dtype=np.float16, shape=(len(fr_i), *n))
     sig_e = a.env_blur_mm / 1000 / h
     t_loop = time.time()
-    for k, i in enumerate(range(i0, i1)):
+    for k, i in enumerate(fr_i):
         fi = int(np.argmin(np.abs(tf - tv[i])))
         # envelope
         V = torch.as_tensor(np.asarray(vol[i]), device=dev).float()[None, None]
@@ -190,7 +209,7 @@ def main():
     out.flush()
     json.dump(dict(window=a.window, kind=f"MEASURED 2D DETAIL (camera {a.cam}) placed at the v3 envelope's depth",
                    units="1/m: the integral along camera rays equals the camera's wisp image (0..1)",
-                   times_s=tv[i0:i1].tolist(), axes_m=[x.tolist() for x in ax], vox_mm=a.h_mm, lo=lo.tolist(), hi=hi.tolist(),
+                   times_s=tv[fr_i].tolist(), axes_m=[x.tolist() for x in ax], vox_mm=a.h_mm, lo=lo.tolist(), hi=hi.tolist(),
                    mouth=mouth.tolist(), camera_center=Cc.tolist(), args=vars(a), noise_blurred_px=noise_b, method=__doc__),
               open(os.path.join(a.out, "dT_detail.json"), "w"), indent=1)
     print(f"wrote {a.out}/dT_detail.npy in {time.time() - t_start:.0f} s", flush=True)
