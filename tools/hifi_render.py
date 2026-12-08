@@ -25,6 +25,27 @@ SIL = os.environ.get("HOTAIR_SIL", "/home/bogo/hotair_work/mac_extras_2026-12-03
 WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/breath/vol")
 
 
+PALETTE = "pastel"                                                     # set by --palette
+FRONT, BACK = (1.0, 0.66, 0.56), (0.70, 0.66, 1.0)                  # brochure: peach (nearest) -> lavender (farthest)
+_KX = (0.0, 0.15, 0.5, 0.8, 1.0)
+
+
+def palette_pastel(x, depth, dev):
+    """Brochure pastel: per sample tint = peach..lavender by depth (0 near, 1 far along the marched span), ramp
+    black -> dim tint -> tint -> light tint -> near-white tint with breath level x (0..1)."""
+    f = torch.tensor(FRONT, device=dev); b = torch.tensor(BACK, device=dev)
+    tint = f + (b - f) * depth.clamp(0, 1)[:, None]
+    knots = [torch.zeros_like(tint), 0.5 * tint, tint, 0.75 * tint + 0.25, 0.5 * tint + 0.5]
+    x = x.clamp(0, 1)[:, None]
+    out = knots[0]
+    for i in range(4):
+        x0, x1 = _KX[i], _KX[i + 1]
+        w = ((x - x0) / (x1 - x0)).clamp(0, 1)
+        seg = knots[i] + (knots[i + 1] - knots[i]) * w
+        out = torch.where(x >= x0, seg, out)
+    return out
+
+
 def palette(x, dev):
     c0 = torch.tensor([0.05, 0.15, 0.55], device=dev); c1 = torch.tensor([0.25, 0.75, 1.0], device=dev)
     c2 = torch.tensor([1.0, 1.0, 1.0], device=dev)
@@ -203,7 +224,8 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.
             x = ((b - lo_K) / (hi_K - lo_K)).clamp(min=0)
             sig = gain * 60.0 * x.clamp(max=1.5) ** 1.3
             al = (1 - torch.exp(-sig * dt)) * (~hit) * live
-            col += (T * al)[:, None] * palette(x, dev) * (0.6 + 0.8 * x.clamp(max=1))[:, None]
+            pc = (palette_pastel(x, torch.full_like(x, (k + 0.5) / ns), dev) * 1.6 if PALETTE == "pastel" else palette(x, dev))
+            col += (T * al)[:, None] * pc * (0.6 + 0.8 * x.clamp(max=1))[:, None]
             T = T * (1 - al)
             new = (ps > 0.5) & ~hit & live
             if bool(new.any()):
@@ -268,6 +290,8 @@ def main():
     ap.add_argument("--cone", type=float, default=40.0); ap.add_argument("--ns", type=int, default=520)
     ap.add_argument("--track", default=None, help="json {t, mouth}: the view target follows this mouth track (+ --dy/--dz/--dr)")
     ap.add_argument("--target", type=float, nargs=3, default=None, help="fixed view target (world m), instead of the mouth")
+    ap.add_argument("--palette", default="pastel", choices=["pastel", "blue"], help="pastel (brochure, depth-tinted; default) or "
+                    "the old blue")
     ap.add_argument("--tight", action="store_true", help="march only rays crossing the visible region's box (faster)")
     ap.add_argument("--max_frames", type=int, default=None); ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--vol_dir", default=None, help="render a detail_sim output instead of the v3 volume")
@@ -280,6 +304,8 @@ def main():
     ap.add_argument("--label", default=None, help="small grey caption burned into each view (bottom left)")
     ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
+    global PALETTE
+    PALETTE = a.palette
     dev = a.device
     sc = Scene(a.window, dev, a.lo, a.hi, a.keep_m, a.vol_dir, a.raw, a.look)
     t0 = a.t0 if a.t0 is not None else sc.t[0] + 0.75
