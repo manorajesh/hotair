@@ -65,7 +65,7 @@ def dots(img, k, n):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--dir", default="/home/bogo/hotair_work/runs/process")
-    ap.add_argument("--pt", default="/home/bogo/hotair_work/runs/gas/pt_long22/long22_mono.mp4")
+    ap.add_argument("--pt", default="/home/bogo/hotair_work/runs/gas/pt_long22/long22_pathtraced_mono.mp4")
     ap.add_argument("--no_dots", action="store_true"); ap.add_argument("--xf", type=int, default=15, help="cross-fade frames")
     ap.add_argument("--fade", type=int, default=18, help="fade from/to black at the loop point (frames)")
     a = ap.parse_args(); D = a.dir
