@@ -4,7 +4,7 @@ The head/hull is drawn in neutral grey; the breath is always tinted (peach / lav
 in the grey range, in connected blobs of at least --min_area px (so captions and specks are left alone), grown a little
 and feathered; those pixels are scaled by --k. Breath in front of the head is tinted, so it stays.
 
-usage: dim_head.py IN.mp4 OUT.mp4 [--k 0.35] [--min_area 1500] [--crf 15]
+usage: dim_head.py IN.mp4 OUT.mp4 [--k 0.35] [--min_area 1500] [--crf 15] [--start F --ramp N]
 """
 import argparse, json, subprocess
 import numpy as np, cv2
@@ -26,6 +26,8 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("inp"); ap.add_argument("out")
     ap.add_argument("--k", type=float, default=0.35); ap.add_argument("--min_area", type=int, default=1500)
     ap.add_argument("--crf", type=int, default=15); ap.add_argument("--preset", default="medium")
+    ap.add_argument("--start", type=int, default=0, help="leave frames before this untouched (e.g. a raw camera stage)")
+    ap.add_argument("--ramp", type=int, default=0, help="frames over which the dimming eases in after --start")
     a = ap.parse_args()
     pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate",
                                     "-of", "json", a.inp], capture_output=True, text=True).stdout)["streams"][0]
@@ -34,13 +36,17 @@ def main():
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", fps, "-i", "-",
                             "-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                             a.out], stdin=subprocess.PIPE)
+    i = 0
     while True:
         b = dec.stdout.read(W * H * 3)
         if len(b) < W * H * 3:
             break
         img = np.frombuffer(b, np.uint8).reshape(H, W, 3)
-        al = mask(img, a.min_area)
-        enc.stdin.write((img * (1 - (1 - a.k) * al)[..., None]).astype(np.uint8).tobytes())
+        s = 0.0 if i < a.start else min(1.0, (i - a.start + 1) / max(1, a.ramp))
+        if s > 0:
+            al = mask(img, a.min_area) * s
+            img = (img * (1 - (1 - a.k) * al)[..., None]).astype(np.uint8)
+        enc.stdin.write(img.tobytes()); i += 1
     enc.stdin.close(); enc.wait(); dec.wait()
 
 
