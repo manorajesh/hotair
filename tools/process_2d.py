@@ -91,7 +91,8 @@ def main():
         cv2.fillPoly(board_u8, [cv2.convexHull(cv2.findNonZero(anyv.astype(np.uint8)))], 1)
         board = board_u8 > 0
         # raw panels show only the board (where BOS measures); outside it fades to black (soft edge, 25 native px)
-        bmask = cv2.resize(cv2.GaussianBlur(board.astype(np.float32), (0, 0), 25 / sx), (3840, 2160))[y0:y0 + h, x0:x0 + w]
+        inner = cv2.erode(board_u8, np.ones((int(90 / sx) | 1, int(90 / sx) | 1), np.uint8))   # off the board's printed edge labels
+        bmask = cv2.resize(cv2.GaussianBlur(inner.astype(np.float32), (0, 0), 25 / sx), (3840, 2160))[y0:y0 + h, x0:x0 + w]
         bmask = cv2.resize(bmask, (PW, PH), interpolation=cv2.INTER_AREA)[..., None]
         raw, traw = grab(clips, offs[cam]["offset_s"], cam, times)
         R_, B_ = [], []
