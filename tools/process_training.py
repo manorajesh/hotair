@@ -10,8 +10,16 @@ import numpy as np, cv2
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("dir"); ap.add_argument("--hold", type=int, default=3)
     ap.add_argument("--fade", type=int, default=4); ap.add_argument("--last_hold", type=int, default=10)
+    ap.add_argument("--min_change", type=float, default=0.6, help="mean |difference| (0-255) for a snapshot to be shown")
     a = ap.parse_args(); D = a.dir
     snaps = [cv2.imread(f) for f in sorted(glob.glob(f"{D}/snap_*_mono.png"))]
+    # drop snapshots that look the same as the last one kept (the first steps, while the field is still ~0)
+    kept = [snaps[0]]
+    for i in range(1, len(snaps)):
+        if i == len(snaps) - 1 or np.abs(snaps[i].astype(np.int16) - kept[-1]).mean() > a.min_change:
+            kept.append(snaps[i])
+    print(f"{len(kept)} of {len(snaps)} snapshots differ visibly")
+    snaps = kept
     H, W = snaps[0].shape[:2]
     ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", "30",
                            "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p",
