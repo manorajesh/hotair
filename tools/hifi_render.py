@@ -27,6 +27,7 @@ WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/b
 
 PALETTE = "pastel"                                                     # set by --palette
 HULL_T = None                                                          # --hull_t: speaker hull frozen at this time
+HEAD_GAIN = 0.35                                                       # --head_gain: brightness of the speaker (1 = old grey)
 FRONT, BACK = (1.0, 0.66, 0.56), (0.70, 0.66, 1.0)                  # brochure: peach (nearest) -> lavender (farthest)
 _KX = (0.0, 0.15, 0.5, 0.8, 1.0)
 
@@ -237,7 +238,7 @@ def render_rays(sc, B, P, eyes, dirs, lo_K, hi_K, ns=520, chunk=1 << 20, gain=1.
                                     for v in ([1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0])], -1)
                 nrm = -grad / (grad.norm(dim=-1, keepdim=True) + 1e-9)
                 L = -d[new] + up * 0.6; L = L / L.norm(dim=-1, keepdim=True)
-                shade = 0.10 + 0.22 * (nrm * L).sum(-1).clamp(min=0)
+                shade = HEAD_GAIN * (0.10 + 0.22 * (nrm * L).sum(-1).clamp(min=0))
                 col[new] += (T[new] * shade)[:, None] * torch.tensor([0.85, 0.85, 0.88], device=dev)
                 hit |= new
                 T = torch.where(new, torch.zeros_like(T), T)
@@ -293,6 +294,8 @@ def main():
     ap.add_argument("--cone", type=float, default=40.0); ap.add_argument("--ns", type=int, default=520)
     ap.add_argument("--orbit", type=float, nargs=2, default=None, help="AZ0 AZ1: camera azimuth eased from AZ0 to AZ1 over the clip")
     ap.add_argument("--orbit_el", type=float, nargs=2, default=None, help="EL0 EL1: elevation eased over the clip (with --orbit)")
+    ap.add_argument("--head_gain", type=float, default=0.35, help="speaker brightness (1 = the earlier grey; dimmer is less "
+                    "distracting)")
     ap.add_argument("--hull_t", type=float, default=None, help="use the speaker hull of this time for every frame")
     ap.add_argument("--track", default=None, help="json {t, mouth}: the view target follows this mouth track (+ --dy/--dz/--dr)")
     ap.add_argument("--target", type=float, nargs=3, default=None, help="fixed view target (world m), instead of the mouth")
@@ -310,8 +313,8 @@ def main():
     ap.add_argument("--label", default=None, help="small grey caption burned into each view (bottom left)")
     ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
-    global PALETTE, HULL_T
-    PALETTE = a.palette; HULL_T = a.hull_t
+    global PALETTE, HULL_T, HEAD_GAIN
+    PALETTE = a.palette; HULL_T = a.hull_t; HEAD_GAIN = a.head_gain
     dev = a.device
     sc = Scene(a.window, dev, a.lo, a.hi, a.keep_m, a.vol_dir, a.raw, a.look)
     t0 = a.t0 if a.t0 is not None else sc.t[0] + 0.75
