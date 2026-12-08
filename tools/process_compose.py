@@ -1,7 +1,7 @@
 """Process video for the showcase: the stages, in order, cross-faded into one looping 1920x1080 clip (no text).
 
   1 capture       the three synced phones (raw, cropped to the dot boards)                       process_2d.py raw.mp4
-  2 schlieren     the same moment as BOS (a soft wipe from raw)                                   process_2d.py bos.mp4
+  2 schlieren     the same moment as BOS (cross-faded from raw)                                   process_2d.py bos.mp4
   3 rays          the calibrated rig: phones, boards, rays through the reconstruction box        blender_rig.py frames
   4 training      the 3D field fitted step by step, then the result playing                      hifi_render of snapshots
   5 wisps         camera L's measured 2D wisps placed in depth by the field                      hifi_render (wisps)
@@ -53,6 +53,17 @@ def wipe(a_frames, b_frames, n):
         yield fb
 
 
+def fade(a_frames, b_frames, n):
+    """a cross-fades into b over n frames (both playing), then b continues."""
+    for k, (fa, fb) in enumerate(zip(a_frames, b_frames)):
+        if k >= n:
+            yield fb; continue
+        u = (k + 1) / n; u = u * u * (3 - 2 * u)
+        yield (fb.astype(np.float32) * u + fa.astype(np.float32) * (1 - u)).astype(np.uint8)
+    for fb in b_frames:
+        yield fb
+
+
 def dots(img, k, n):
     if n < 2:
         return img
@@ -72,7 +83,7 @@ def main():
     segs = []                                    # (name, frame generator factory)
     if os.path.exists(f"{D}/s12/raw.mp4"):
         segs.append(("capture", lambda: read_video(f"{D}/s12/raw.mp4")))
-        segs.append(("schlieren", lambda: wipe(read_video(f"{D}/s12/raw.mp4"), read_video(f"{D}/s12/bos.mp4"), 40)))
+        segs.append(("schlieren", lambda: fade(read_video(f"{D}/s12/raw.mp4"), read_video(f"{D}/s12/bos.mp4"), 40)))
     if glob.glob(f"{D}/s3/rig_*.png"):
         segs.append(("rays", lambda: read_frames(f"{D}/s3/rig_*.png")))
     for name, path in (("training", f"{D}/s4/training.mp4"), ("wisps", f"{D}/s5/wisps.mp4"), ("simulated", a.pt)):
