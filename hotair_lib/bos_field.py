@@ -54,7 +54,8 @@ DEFAULTS = dict(
     hull=False, hull_cell_m=0.01, hull_blur_m=0.015, hull_tcells_per_s=12,   # dT x (>= coverage_min valid views), smooth
     rolling_shutter_s={},                         # per camera: readout time (s), t = middle row
     camera_weight_cap=None,
-    seed=0, log_every=100, snapshot_every=0,
+    seed=0, log_every=100, snapshot_every=0, snapshot_steps=[],  # save the field's weights during training (for showing
+                                                                 # the fit converge): every n steps and/or at listed steps
     # transport prior: a velocity field u(x, t) (K-Planes, 3 outputs, m/s) and, at random collocation points, the
     # residual r = dT/dt + u.grad T - kappa lap T (finite differences). Heat that vanishes unexplained (r < 0) costs
     # r^2; heat that appears (r > 0: sources, the mouth and the body) costs transport_src * |r| (sparse sources).
@@ -789,6 +790,10 @@ def train_worker(rank, world, prep_path, cfg, outdir, log_path):
         opt.step()
         sched.step()
         hist.append(stats)
+        if rank == 0 and ((s["snapshot_every"] and step % s["snapshot_every"] == 0) or step in s["snapshot_steps"]):
+            os.makedirs(os.path.join(outdir, "snapshots"), exist_ok=True)
+            torch.save(dict(state=base_model.state_dict(), spec=spec, step=step, settings=s, beta=float(model.beta)),
+                       os.path.join(outdir, "snapshots", f"step_{step:05d}.pt"))
         if rank == 0 and (step % s["log_every"] == 0 or step == steps - 1):
             m = np.mean(hist[-s["log_every"]:], 0)
             with torch.no_grad():                         # max dT on a 32^3 grid at 5 times (the box mean hides a plume)
