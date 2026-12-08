@@ -23,6 +23,10 @@ ap.add_argument("--aniso", type=float, default=0.4); ap.add_argument("--color", 
 ap.add_argument("--key", type=float, default=600.0); ap.add_argument("--rim", type=float, default=900.0)
 ap.add_argument("--fill", type=float, default=40.0); ap.add_argument("--bounces", type=int, default=16)
 ap.add_argument("--exposure", type=float, default=-2.0); ap.add_argument("--step", type=float, default=1.0)
+ap.add_argument("--stereo", action="store_true", help="red/cyan anaglyph (Blender stereo: off-axis cameras 65 mm apart, "
+                "converging on the view target)")
+ap.add_argument("--size", type=int, nargs=2, default=None, help="override the export's image size (e.g. 1920 1080)")
+ap.add_argument("--vfov", type=float, default=None, help="override the export's vertical field of view (deg)")
 ap.add_argument("--video", action="store_true", help="also encode OUT_PREFIX.mp4 from the frames (ffmpeg)")
 a = ap.parse_args(argv)
 M = json.load(open(os.path.join(a.export, "meta.json")))
@@ -34,7 +38,7 @@ def write_vdb(arr, meta, path, name):
     g.copyFromArray(np.ascontiguousarray(arr.astype(np.float32)), tolerance=1e-3)
     v = meta["vox"]; o = meta["origin"]
     g.transform = vdb.createLinearTransform([[v, 0, 0, 0], [0, v, 0, 0], [0, 0, v, 0], [o[0], o[1], o[2], 1]])
-    vdb.write(path, grids=[g])
+    tmp = f"{path[:-4]}.{os.getpid()}.tmp.vdb"; vdb.write(tmp, grids=[g]); os.replace(tmp, path)   # atomic (parallel jobs)
 
 
 # ---------------------------------------------------------------- scene
@@ -52,7 +56,7 @@ S.cycles.samples = a.samples; S.cycles.use_adaptive_sampling = True; S.cycles.ad
 S.cycles.use_denoising = True; S.cycles.denoiser = "OPENIMAGEDENOISE"
 S.cycles.max_bounces = a.bounces; S.cycles.volume_bounces = a.bounces; S.cycles.diffuse_bounces = 4
 S.cycles.transparent_max_bounces = 16; S.cycles.volume_step_rate = a.step
-S.render.resolution_x, S.render.resolution_y = M["size"]; S.render.resolution_percentage = 100
+S.render.resolution_x, S.render.resolution_y = a.size or M["size"]; S.render.resolution_percentage = 100
 S.render.film_transparent = False
 S.view_settings.view_transform = "AgX"; S.view_settings.look = "AgX - Base Contrast"; S.view_settings.exposure = a.exposure
 S.render.image_settings.file_format = "PNG"; S.render.image_settings.color_depth = "8"
@@ -84,7 +88,14 @@ head.data.materials.append(hm); hv.materials.append(hm)
 head.material_slots[0].link = "OBJECT"; head.material_slots[0].material = hm      # applies to the generated mesh
 
 # camera
-cam_d = bpy.data.cameras.new("cam"); cam_d.sensor_fit = "VERTICAL"; cam_d.lens_unit = "FOV"; cam_d.angle_y = math.radians(M["vfov"])
+cam_d = bpy.data.cameras.new("cam"); cam_d.sensor_fit = "VERTICAL"; cam_d.lens_unit = "FOV"
+cam_d.angle_y = math.radians(a.vfov or M["vfov"])
+if a.stereo:
+    S.render.use_multiview = True; S.render.views_format = "STEREO_3D"
+    cam_d.stereo.convergence_mode = "OFFAXIS"; cam_d.stereo.interocular_distance = 0.065
+    S.render.image_settings.views_format = "STEREO_3D"
+    S.render.image_settings.stereo_3d_format.display_mode = "ANAGLYPH"
+    S.render.image_settings.stereo_3d_format.anaglyph_type = "RED_CYAN"
 cam_d.clip_start = 0.05; cam_d.clip_end = 20
 cam = bpy.data.objects.new("cam", cam_d); S.collection.objects.link(cam); S.camera = cam
 
@@ -94,6 +105,7 @@ def place_camera(c):
     f = (tgt - eye).normalized(); r = f.cross(up).normalized(); u = r.cross(f)
     R = Matrix(((r.x, u.x, -f.x), (r.y, u.y, -f.y), (r.z, u.z, -f.z)))
     cam.matrix_world = Matrix.Translation(eye) @ R.to_4x4()
+    cam_d.stereo.convergence_distance = (tgt - eye).length              # zero parallax at the view target
     return eye, tgt, f, r, u
 
 
