@@ -244,6 +244,77 @@ class CameraFlow:
         return FlowFrame((1 - a) * x0 + a * x1, (1 - a) * y0 + a * y1, np.minimum(c0, c1), v0 & v1, t, (i0, i1, float(a)))
 
 
+class _B2Frames:
+    """Per-frame view of a flow-v2 blosc2 array (one chunk per frame) restricted to frame indices `idx`."""
+
+    def __init__(self, path, idx, kind, W=None, q=1e-3):
+        import blosc2
+        self.a, self.idx, self.kind, self.Wn, self.q = blosc2.open(path), np.asarray(idx), kind, W, q
+        self.shape = (len(self.idx), *(self.a.shape[1:] if kind != "valid" else (self.a.shape[1], W)))
+        self.dtype = np.float32 if kind != "valid" else np.bool_
+
+    def __len__(self):
+        return len(self.idx)
+
+    def __getitem__(self, i):
+        x = self.a[int(self.idx[i])]
+        if self.kind == "flow":
+            return x.astype(np.float32) * self.q
+        if self.kind == "conf":
+            return x.astype(np.float32) / 255.0
+        return np.unpackbits(x, axis=-1, count=self.Wn).astype(bool)
+
+
+class CameraFlowV2(CameraFlow):
+    """One camera's flow from the take-flow package (flow v2: a folder of blosc2 arrays per 10 s chunk), optionally
+    several consecutive chunks joined and clipped to [t0, t1] on the reference clock. Same interface as CameraFlow."""
+
+    def __init__(self, dirs, name, t0=None, t1=None):
+        self.path, self.name = dirs, name
+        parts = []
+        for d in dirs:
+            fr = np.load(os.path.join(d, "frames.npz"))
+            t = np.asarray(fr["t"], np.float64)
+            sel = np.ones(len(t), bool)
+            if t0 is not None:
+                sel &= t >= t0 - 1e-6
+            if t1 is not None:
+                sel &= t <= t1 + 1e-6
+            if parts:                                         # chunks touch: keep times strictly increasing
+                sel &= t > parts[-1][1][-1] + 1e-6
+            parts.append((d, t[sel], np.where(sel)[0], np.asarray(fr["usable"], bool)[sel], fr))
+        parts = [p_ for p_ in parts if len(p_[1])]
+        self.t = np.concatenate([p_[1] for p_ in parts])
+        self.usable = np.concatenate([p_[3] for p_ in parts])
+        W = int(parts[0][4]["native_size"][0]); q = float(parts[0][4]["flow_quant_px"])
+        self._parts = []
+        for d, t, idx, _, fr in parts:
+            self._parts.append(dict(dx=_B2Frames(os.path.join(d, "dx.b2nd"), idx, "flow", q=q),
+                                    dy=_B2Frames(os.path.join(d, "dy.b2nd"), idx, "flow", q=q),
+                                    conf=_B2Frames(os.path.join(d, "confidence.b2nd"), idx, "conf"),
+                                    valid=_B2Frames(os.path.join(d, "valid.b2nd"), idx, "valid", W=W), n=len(t)))
+        self._start = np.cumsum([0] + [p_["n"] for p_ in self._parts])
+        s_ = float(np.asarray(parts[0][4]["scale_to_native"]).reshape(-1)[0])
+        self.scale, self.scale_xy = s_, (s_, s_)
+        nps = [np.asarray(p_[4]["noise_px"], np.float64) for p_ in parts]
+        self.noise_px = np.mean(nps, 0)
+        self.arrays = {"t": self.t, "usable": self.usable}
+        self.T = len(self.t); self.H, self.W = self._parts[0]["dx"].shape[1:]
+        self.dx = self.dy = self.confidence = self.valid = None
+        assert np.all(np.diff(self.t) > 0), f"{dirs}: frame times not increasing"
+
+    def _loc(self, i):
+        k = int(np.searchsorted(self._start, i, side="right") - 1)
+        return self._parts[k], i - self._start[k]
+
+    def frame(self, i):
+        if not self.usable[i]:
+            z = np.zeros((self.H, self.W), np.float32)
+            return z, z.copy(), z.copy(), np.zeros((self.H, self.W), bool)
+        p_, j = self._loc(i)
+        return p_["dx"][j], p_["dy"][j], p_["conf"][j], p_["valid"][j]
+
+
 class WindowFlow:
     """All cameras' flow for one hero window."""
 
@@ -352,6 +423,11 @@ class Package:
 
     def flow(self, window, cams=None):
         d = self.path("flow", window)
+        if os.path.exists(os.path.join(d, "window.json")):            # a window over the take-flow (v2) chunks
+            w = json.load(open(os.path.join(d, "window.json")))
+            names = [c for c in (cams or w.get("cameras", ["C", "L", "R"]))]
+            return WindowFlow({k: CameraFlowV2([os.path.join(c_, k) for c_ in w["chunks"]], k, w.get("t0"), w.get("t1"))
+                               for k in names})
         files = {os.path.splitext(f)[0]: os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".npz")}
         if cams:
             files = {k: v for k, v in files.items() if k in cams}
