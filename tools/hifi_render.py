@@ -26,6 +26,7 @@ WEB = os.environ.get("HOTAIR_WEB", "/home/bogo/code/mano.raje.sh/public/hotair/b
 
 
 PALETTE = "pastel"                                                     # set by --palette
+HULL_T = None                                                          # --hull_t: speaker hull frozen at this time
 FRONT, BACK = (1.0, 0.66, 0.56), (0.70, 0.66, 1.0)                  # brochure: peach (nearest) -> lavender (farthest)
 _KX = (0.0, 0.15, 0.5, 0.8, 1.0)
 
@@ -79,6 +80,8 @@ class Scene:
         X, Y, Z = np.meshgrid(*s.ax, indexing="ij"); s.XYZ = (X, Y, Z)
 
     def hull(s, tt):
+        if HULL_T is not None:
+            tt = HULL_T
         wm = s.wm; nx, ny, nz = wm["nx"], wm["ny"], wm["nz"]
         k = int(np.argmin(np.abs(np.asarray(wm["t"]) - tt)))
         p8 = np.unpackbits(s.sil[k], count=nx * ny * nz).reshape(nz, ny, nx).transpose(2, 1, 0)
@@ -288,6 +291,9 @@ def main():
     ap.add_argument("--keep_m", type=float, default=0.10)
     ap.add_argument("--dist", type=float, default=1.4); ap.add_argument("--vfov", type=float, default=34.0)
     ap.add_argument("--cone", type=float, default=40.0); ap.add_argument("--ns", type=int, default=520)
+    ap.add_argument("--orbit", type=float, nargs=2, default=None, help="AZ0 AZ1: camera azimuth eased from AZ0 to AZ1 over the clip")
+    ap.add_argument("--orbit_el", type=float, nargs=2, default=None, help="EL0 EL1: elevation eased over the clip (with --orbit)")
+    ap.add_argument("--hull_t", type=float, default=None, help="use the speaker hull of this time for every frame")
     ap.add_argument("--track", default=None, help="json {t, mouth}: the view target follows this mouth track (+ --dy/--dz/--dr)")
     ap.add_argument("--target", type=float, nargs=3, default=None, help="fixed view target (world m), instead of the mouth")
     ap.add_argument("--palette", default="pastel", choices=["pastel", "blue"], help="pastel (brochure, depth-tinted; default) or "
@@ -304,8 +310,8 @@ def main():
     ap.add_argument("--label", default=None, help="small grey caption burned into each view (bottom left)")
     ap.add_argument("--look", default="density", choices=["density", "grad"], help="grad: |grad dT| (K/mm; set --lo/--hi)")
     a = ap.parse_args()
-    global PALETTE
-    PALETTE = a.palette
+    global PALETTE, HULL_T
+    PALETTE = a.palette; HULL_T = a.hull_t
     dev = a.device
     sc = Scene(a.window, dev, a.lo, a.hi, a.keep_m, a.vol_dir, a.raw, a.look)
     t0 = a.t0 if a.t0 is not None else sc.t[0] + 0.75
@@ -351,8 +357,16 @@ def main():
     t_start = time.time(); still_at = len(frames) // 2
     for n, i in enumerate(frames):
         B, P = sc.frame(i)
-        if trk is not None:                                             # follow the speaker: new rays for this frame's target
-            tgt = np.array([np.interp(sc.t[i], trk["t"], np.asarray(trk["mouth"])[:, k]) for k in range(3)]) + offs
+        if trk is not None or a.orbit is not None:                      # follow the speaker and/or orbit: new rays per frame
+            if a.orbit is not None:
+                u_ = n / max(1, len(frames) - 1); u_ = u_ * u_ * (3 - 2 * u_)                     # ease in/out
+                el_ = a.el if a.orbit_el is None else a.orbit_el[0] + (a.orbit_el[1] - a.orbit_el[0]) * u_
+                fwd, right, up = camera_basis(a.orbit[0] + (a.orbit[1] - a.orbit[0]) * u_, el_)
+            if trk is not None:
+                tgt = np.array([np.interp(sc.t[i], trk["t"], np.asarray(trk["mouth"])[:, k]) for k in range(3)]) + \
+                    np.array([0, -0.03 + a.dy, 0.03 + a.dz]) + a.dr * right
+            else:
+                tgt = target
             targets.append(tgt.tolist())
             for c in V.values():
                 rr = [view_rays(tgt, fwd, right, up, a.dist, c["W"], c["H"], c["vf"], s_, dev) for s_ in c["shifts"]]
