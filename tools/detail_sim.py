@@ -242,13 +242,13 @@ def main():
         olo, oh, on = np.asarray(st["lo"]), float(st["h"]), np.asarray(st["n"])
         ohi = olo + on * oh
         G = torch.stack(torch.meshgrid(*[torch.tensor(x, dtype=torch.float32, device=dev) for x in S.ax], indexing="ij"), -1)
-        g = (2 * (G - torch.tensor(olo, dtype=torch.float32, device=dev)) / torch.tensor(ohi - olo, dtype=torch.float32, device=dev) - 1)
-        g = g[..., [2, 1, 0]][None]                                       # align_corners=False: cell centres
-        inside = ((g.abs() <= 1).all(-1))[0]
+        gq = (2 * (G - torch.tensor(olo, dtype=torch.float32, device=dev)) / torch.tensor(ohi - olo, dtype=torch.float32, device=dev) - 1)
+        gq = gq[..., [2, 1, 0]][None]                                       # align_corners=False: cell centres
+        inside = ((gq.abs() <= 1).all(-1))[0]
         To = torch.as_tensor(st["T"], device=dev).float()[None, None]
         Uo = torch.as_tensor(st["u"], device=dev).float()[None]
-        Ti = Fn.grid_sample(To, g, align_corners=False, padding_mode="border")[0, 0]
-        Ui = Fn.grid_sample(Uo, g, align_corners=False, padding_mode="border")[0]
+        Ti = Fn.grid_sample(To, gq, align_corners=False, padding_mode="border")[0, 0]
+        Ui = Fn.grid_sample(Uo, gq, align_corners=False, padding_mode="border")[0]
         S.T = torch.where(inside, Ti, S.T); S.u = torch.where(inside[None], Ui, S.u)
         print(f"  continued from {a.init_state} (t {float(st['t']):.3f} s; this window starts {tv[i0]:.3f} s; "
               f"{float(inside.float().mean()) * 100:.0f}% of the grid inside the old one)", flush=True)
