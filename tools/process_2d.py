@@ -1,7 +1,8 @@
 """Process video, stages 1-2 (CPU): the three synced phone views, raw and as schlieren (BOS), in matching crops.
 
 For each output time (30 fps over [t0, t1], reference clock) and camera L, C, R:
-  raw   the camera's frame nearest in reference time (decoded from the raw clip with the sync offset), cropped
+  raw   the camera's frame nearest in reference time (decoded from the raw clip with the sync offset), cropped; only the
+        dot board is shown (outside it fades to black: nothing is measured there, and it keeps stray text out)
   bos   the same crop of the BOS displacement |(dx, dy)| (moving average over `avg` frames, minus the static median,
         in units of the camera's noise as bos2d_video.py), in the brochure's pastel peach, the speaker a dim silhouette
 Crop: portrait 640:1080 around each camera's projection of the speaker's mean mouth position (fixed over the clip).
@@ -54,7 +55,7 @@ def main():
     ap.add_argument("--window", default="long22"); ap.add_argument("--t0", type=float, default=330.6)
     ap.add_argument("--t1", type=float, default=335.0); ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--height_m", type=float, default=1.05, help="height of the crop at the mouth's depth (m)")
-    ap.add_argument("--dim_sil", type=float, default=0.10)
+    ap.add_argument("--dim_sil", type=float, default=0.07)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     J = lambda p: json.load(open(os.path.join(a.pkg, p)))
     cams, offs, clips = J("calib/cameras.json")["cameras"], J("sync/offsets.json")["takes"], J("raw_clips.json")["clips"]
@@ -89,12 +90,15 @@ def main():
         board_u8 = np.zeros((F.H, F.W), np.uint8)
         cv2.fillPoly(board_u8, [cv2.convexHull(cv2.findNonZero(anyv.astype(np.uint8)))], 1)
         board = board_u8 > 0
+        # raw panels show only the board (where BOS measures); outside it fades to black (soft edge, 25 native px)
+        bmask = cv2.resize(cv2.GaussianBlur(board.astype(np.float32), (0, 0), 25 / sx), (3840, 2160))[y0:y0 + h, x0:x0 + w]
+        bmask = cv2.resize(bmask, (PW, PH), interpolation=cv2.INTER_AREA)[..., None]
         raw, traw = grab(clips, offs[cam]["offset_s"], cam, times)
         R_, B_ = [], []
         for tq in times:
             # raw
             fr = raw[int(np.argmin(np.abs(traw - tq)))][y0:y0 + h, x0:x0 + w]
-            R_.append(cv2.resize(fr, (PW, PH), interpolation=cv2.INTER_AREA))
+            R_.append((cv2.resize(fr, (PW, PH), interpolation=cv2.INTER_AREA) * bmask).astype(np.uint8))
             # bos: moving average of `avg` usable frames around tq (never across a damaged frame)
             i = int(np.argmin(np.abs(F.t - tq))); half = avg // 2
             idx = [j for j in range(i - half, i + half + 1) if 0 <= j < len(F.t)]
