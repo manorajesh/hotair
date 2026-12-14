@@ -6,7 +6,7 @@ outputs are on Box (see `coord/HANDOFF_mac_final.md` on the `coord` branch).
 
 - `config/rig.json`: the bos_rig.py config (cameras, clips folder, outputs). Paths are the Mac's.
 - `config/windows.json`: the five hero windows (reference clock). `config/bench_windows.json`: the benchmark window.
-- `config/jobs/hero{1-5}_{L,C,R}.json`: the flow jobs (code commit fc653c5), run with `tools/bos_flow.py`.
+- `config/jobs/hero{1-5}_{L,C,R}.json`: the flow jobs (code commit 2717433), run with `tools/bos_flow.py`.
 - `scripts/run/`: how the Mac ran them (5 workers, deliver after each). `run_C4.sh` and `run_LR.sh` are the final ones.
 - `scripts/*.py`: one-off diagnostics from calibration and hero selection (`hero.py`, `contact.py` made the contact sheet).
 - `scripts/bench/`: storage and speed benchmarks (half-res vs native, lossless checks, profiling).
