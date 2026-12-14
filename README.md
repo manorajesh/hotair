@@ -126,6 +126,22 @@ damaged packets, and runs in parallel chunks:
 
 `tools/make_charuco.py` makes the calibration image for a laptop screen.
 
+## Live BOS (installation / showcase)
+
+`tools/bos_live.py` shows the air live from one camera filming the dot board (GPU, ~15 ms per 1080p frame on
+an M4 Pro). Used at the 8 Dec 2026 showcase with an R6 II + 105 mm over micro-HDMI into a 1080p60 USB capture card:
+`python tools/bos_live.py --camera "USB Capture HDMI" --size 1920x1080 --fps 59.94 --mode air`
+(`--list` shows the capture devices; `--file CLIP.MP4` replays a clip). Keep the board clear for the first second,
+then: r new reference, m view (air/colour/heat/side), + - contrast, F full screen, h info line, c snapshot,
+v record, q quit. Setup that matters: board filling the frame and brightly lit, camera clean HDMI output
+(no overlays), image stabilisation off, manual focus, people midway between camera and board. At room
+temperature, plain breath at 1080p is close to the noise; hot air (a mug, a hair dryer) shows clearly.
+
+## Looking Glass
+
+`garage/scripts/3d/quilt.py VOL_DIR heroN` renders 8x6 quilts (420x560 views, Looking Glass Portrait) from the web
+export volumes; play the mp4 in Looking Glass Studio (filename tag `_qs8x6a0.75`).
+
 ## Web export
 
 `tools/export_web.py` turns a finished run into small static files for a web page: the rig, the calibration board as each phone saw it, audio sync tracks, cropped clips, training snapshots and the 4D field (uint8, gzipped):
